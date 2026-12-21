@@ -5,12 +5,16 @@ StartLimitBurst=3
 
 [Service]
 Type=exec
-WorkingDirectory=%h/ThoughtFlow
+WorkingDirectory=%h/apps/thoughtflow/current
 UMask=0077
 NoNewPrivileges=yes
 Environment=PYTHONUTF8=1
+Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=-%h/.config/thoughtflow/model.env
-ExecStart=%h/ThoughtFlow/.venv/bin/python -m thoughtflow --root %h/ThoughtFlowData serve --no-browser --port 17838
+# A missing data link or vault must never silently create a new library on reboot.
+ExecStartPre=/usr/bin/test -L %h/apps/thoughtflow/data
+ExecStartPre=/usr/bin/test -f %h/apps/thoughtflow/data/vault/vault.json
+ExecStart=%h/apps/thoughtflow/current/.venv/bin/python -m thoughtflow --root %h/apps/thoughtflow/data serve --no-browser --port 17838
 # The single-use login URL stays in the current user's runtime directory.
 StandardOutput=truncate:%t/thoughtflow-entry
 StandardError=journal

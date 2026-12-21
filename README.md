@@ -1,6 +1,6 @@
 # ThoughtFlow
 
-个人学习与研究工作台 · 0.1.1 单用户开发版 · 2026-12-21
+个人学习与研究工作台 · 0.1.2 单用户开发版 · 2026-12-22
 
 你可以从一段 AI 讨论、一篇手写笔记或一个 Jupyter Notebook 开始。下一次回来时，工作台会提示一个还值得想的问题。你可以回到原文、对照两次讨论的条件、做一次实验，或者暂时把这个分支搁下。结论由本人确认，每次修订可回看依据。
 
@@ -8,7 +8,7 @@
 
 | 场景 | 入口 | 知识库所在位置 |
 |---|---|---|
-| 个人服务器，多设备轮换访问 | 下方 Ubuntu 部署步骤 | Ubuntu 的 `~/ThoughtFlowData` |
+| 个人服务器，多设备轮换访问 | [Ubuntu 部署](docs/DEPLOYMENT.md) | 新装用 `~/data/thoughtflow`，旧库沿用 `~/ThoughtFlowData` |
 | 工作电脑独立使用 | Windows 下双击 `Start.cmd` | Windows 的 `%USERPROFILE%\ThoughtFlowData` |
 | 体验合成示例 | Ubuntu 下用示例命令，Windows 下双击 `Example.cmd` | 各自用户目录下的 `ThoughtFlowExample` |
 
@@ -16,120 +16,49 @@
 
 ## Ubuntu 单用户部署（2 核 2 GB）
 
-以 Ubuntu 24.04 LTS、普通 SSH 用户、Python 3.12 和默认 SSH 端口为例。若 Windows 正在运行本机工作台，请先释放本地 `17838` 端口。已有的 Nginx、Jupyter Server 和 code-server 无需改动。保留回环监听，不向公网开放工作台端口。
+推荐用普通 SSH 用户在 Ubuntu 24.04 LTS 上安装。需要 Python 3.12+、SQLite FTS5、Git 和可用的用户级 systemd。**先保存笔记、结束要收录的讨论，暂停 MCP、命令行登记和其他写入者。** 每次重启都会使旧会话失效并清空未收录的对话。
 
-### 1. 从电脑上传并建立隧道
+### 首次安装或接管 0.1.1
 
-在下载目录打开 Windows PowerShell，将 `ubuntu@your-server` 换成实际 SSH 用户和服务器地址。以下按 ZIP 安装。想保留 Git 历史时改传同版 `.bundle`，两种包任选一种。
+在电脑的 PowerShell 中建立 SSH 隧道，替换用户名和服务器地址。已有 Windows 工作台占用本地 17838 时先退出。
 
 ```powershell
-scp .\ThoughtFlow-0.1.1.zip ubuntu@your-server:
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:17838:127.0.0.1:17838 ubuntu@your-server
 ```
 
-保持 SSH 窗口开启。`-L` 把电脑本地端口转到服务器上的同一端口。应用校验 Host 和 Origin，浏览器请按启动链接使用 `127.0.0.1:17838`，避免换成服务器 IP、`localhost` 或普通域名反代。SSH 服务端需要允许本地转发。
-
-### 2. 在 Ubuntu 上安装并自检
-
-在上一步登录的服务器终端执行。首次部署使用 `~/ThoughtFlow` 作为代码目录。若已有同名程序目录，请先查看第 6 步的升级说明。
+在登录后的 Ubuntu 终端执行。私有仓库需要该用户已配置 GitHub 读取权限。已有新版克隆可直接进入工程目录。旧版 `~/ThoughtFlow` 应保留到确认升级成功。
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y python3 python3-venv unzip curl
-cd "$HOME"
-umask 077
-unzip -n ThoughtFlow-0.1.1.zip
-cd "$HOME/ThoughtFlow"
-python3 -m venv .venv
-.venv/bin/python -m thoughtflow --version
-.venv/bin/python scripts/check_ubuntu.py
+sudo apt-get install -y git python3 python3-venv
+mkdir -p "$HOME/workspace"
+git clone https://github.com/Rogerszzz/ThoughtFlow.git "$HOME/workspace/ThoughtFlow"
+cd "$HOME/workspace/ThoughtFlow"
+./scripts/install.sh HEAD && cat "$XDG_RUNTIME_DIR/thoughtflow-entry"
 ```
 
-如果上传了 Git Bundle，安装 `git` 后将解压命令替换为 `git clone "$HOME/ThoughtFlow-0.1.1.bundle" "$HOME/ThoughtFlow"`。其他步骤相同。
+脚本从已提交的 Git 版本创建独立运行目录和虚拟环境，完成自检后启用用户服务。仅在首次需要 MCP 或 PDF 时改用 `./scripts/install.sh HEAD --with-optional`。工作台仅监听 `127.0.0.1:17838`。保持 SSH 连接，在电脑浏览器中打开最后一行带 `/start?ticket=` 的完整链接，仅可使用一次。请勿转发。
 
-自检命令在临时目录启动服务，检查一次性入口、浏览器资源、笔记写入和重启检索。通过后自动清理，正式库不受影响。核心功能只需 Python 标准库与支持 FTS5 的 SQLite。
+### 日常操作
 
-**可选的示例试用。** 以下第一条仅在空示例库执行一次，后续只运行第二条。将启动窗口打印的完整链接复制到电脑浏览器。体验后按 Ctrl+C 结束，再启动正式服务。
+在服务器的源码仓库根目录运行。执行 `git pull` 或编辑源码不会改变运行中的版本。
 
-```bash
-.venv/bin/python -m thoughtflow --root "$HOME/ThoughtFlowExample" demo
-.venv/bin/python -m thoughtflow --root "$HOME/ThoughtFlowExample" serve --no-browser --port 17838
-```
+| 操作 | 命令与影响 |
+|---|---|
+| 查看部署 | `./scripts/status.sh` 显示当前、上个版本、安装记录、数据位置与健康状态 |
+| 升级 | `git pull --ff-only && ./scripts/deploy.sh HEAD`。也可传入已获取的可信标签或提交 SHA。切换前自动备份并在副本上验证 |
+| 回滚程序 | `./scripts/rollback.sh` 切回上一版，保留新增笔记与实验 |
+| 备份数据 | `./scripts/backup.sh` 在 `~/backups/thoughtflow/` 生成归档和校验文件，原先运行的服务会重启 |
+| 验证备份 | `./scripts/restore.sh "$archive"` 默认只演练。`archive` 为上一步输出的归档完整路径 |
+| 获取新入口 | 仅在服务重新启动后执行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`。重复读取不会签发新链接 |
 
-### 3. 启动正式库
+程序位于 `~/apps/thoughtflow/releases/`，服务始终从 `current` 启动，保留最多三个受管版本。个人库、备份和 `~/.config/thoughtflow/model.env` 独立保存。遇到冲突的两套库、自定义服务或不兼容的数据格式，脚本会停止并提示检查。
 
-以下两种方式任选一种。正式库首次启动为空。**前台临时运行**适合试用，SSH 断开后服务可能停止。
-
-```bash
-cd "$HOME/ThoughtFlow"
-umask 077
-.venv/bin/python -m thoughtflow --root "$HOME/ThoughtFlowData" serve --no-browser --port 17838
-```
-
-**长期使用推荐用户级 systemd。** 先按 Ctrl+C 停止前台进程。随包的 [服务模板](deploy/ubuntu/thoughtflow.service) 使用上述默认目录。用普通用户登录后运行，`systemctl --user` 前不要加 `sudo`。一次性入口写入当前用户的运行目录，避免进入常规日志。
-
-```bash
-cd "$HOME/ThoughtFlow"
-install -d -m 700 "$HOME/.config/systemd/user"
-install -m 644 deploy/ubuntu/thoughtflow.service "$HOME/.config/systemd/user/thoughtflow.service"
-systemctl --user daemon-reload
-systemctl --user enable --now thoughtflow.service
-systemctl --user is-active thoughtflow.service
-curl --noproxy '*' --retry 8 --retry-delay 1 --retry-connrefused -fs http://127.0.0.1:17838/health &&
-  cat "$XDG_RUNTIME_DIR/thoughtflow-entry"
-```
-
-健康检查应返回含 `ThoughtFlow` 的 JSON，随后显示本次入口。首次启动或重建索引时可稍后重试最后两条命令。复制文件末尾带 `/start?ticket=` 的完整链接到连接隧道的设备，勿转发。若希望退出 SSH 后继续后台整理并随系统开机启动，可执行 `sudo loginctl enable-linger "$(id -un)"`。该设置作用于本用户的 systemd 管理器，已启用过可跳过。
-
-### 4. 日常从电脑或平板访问
-
-- 电脑重连只需重复第 1 步的 `ssh` 命令并保持连接。平板可在支持本地端口转发的 SSH 客户端中设置同样的本地地址和目标地址。
-- 同一浏览器仍保留会话时，打开 `http://127.0.0.1:17838/` 即可。**每次服务启动仅签发一个入口。** 会话丢失或换设备时，先保存笔记、结束需收录的讨论，再运行下列命令。等待启动后复制新链接。重启会使旧会话失效并清空未收录的对话。
-- SSH 隧道仅用于网页。MCP 仍通过 stdio 在服务端单独启动，`17838` 不是 MCP 端口。
-
-```bash
-systemctl --user restart thoughtflow.service
-curl --noproxy '*' --retry 8 --retry-delay 1 --retry-connrefused -fs http://127.0.0.1:17838/health &&
-  cat "$XDG_RUNTIME_DIR/thoughtflow-entry"
-```
-
-若连接失败，先在服务器执行 `curl --noproxy '*' -fsS http://127.0.0.1:17838/health` 检查服务，再在电脑另一个 PowerShell 窗口执行 `curl.exe --noproxy "*" http://127.0.0.1:17838/health`。前者通、后者不通时检查隧道和端口占用。遇到 401 请重新取得会话，403 先核对地址和入口是否已使用。服务未启动时查看 `journalctl --user -u thoughtflow.service -n 40 --no-pager`。用户总线不可用时先直接用该普通用户 SSH 登录，或使用前台模式。
-
-### 5. 在 2 GB 内存下使用
-
-- 先用内置全文检索和本地摘录，按需接已有的 OpenAI 兼容 API。避免同时运行本机大模型、批量 OCR 和多个 Jupyter 内核。网页 Notebook 可以独立运行，无需连接已有的 Jupyter Server。
-- 分小批导入。用 `free -h`、`df -h "$HOME"` 和 `du -sh "$HOME/ThoughtFlowData"` 查看资源。版本文件会随修改累积。[V07 验证记录](docs/VERIFICATION.md) 覆盖 50,001 份合成短文本，尚未验证 5 万份混合资料在此配置下的性能。
-- 命令行登记原件要求服务器能读取该路径。例如 `.venv/bin/python -m thoughtflow --root "$HOME/ThoughtFlowData" register "$HOME/资料/模型.py" --tag 控制理论`。原件留在原目录，提取内容入库。
-- 如需 MCP 或 PDF 扩展，在服务器工程目录执行 `.venv/bin/python -m pip install -r requirements-optional.txt`。中文图片 OCR 可另装 `tesseract-ocr` 和 `tesseract-ocr-chi-sim`。
-- 用户服务从可选的 `~/.config/thoughtflow/model.env` 读取模型配置。建议目录权限 700、文件权限 600，每行一个 `变量名=值`。设置 `THOUGHTFLOW_BASE_URL` 和网关要求的 `THOUGHTFLOW_API_KEY`，远端还需 HTTPS 和 `THOUGHTFLOW_ALLOW_REMOTE=1`。这里的 `127.0.0.1` 指向 Ubuntu。配置后重启服务并取新入口。开启前先读 [权限说明](docs/MCP.md)，密钥不要提交到仓库。
-
-### 6. 备份、升级与恢复
-
-在服务器上先结束需要收录的讨论，停止其他 MCP 写入者。前台模式按 Ctrl+C 停服并跳过下面的 `systemctl` 命令。备份含草稿和授权状态，请妥善保管，原件与模型配置另外备份。
-
-```bash
-cd "$HOME"
-umask 077
-systemctl --user stop thoughtflow.service
-backup="$HOME/ThoughtFlowData-$(date +%Y%m%d-%H%M%S).tar.gz"
-tar -czf "$backup" ThoughtFlowData && tar -tzf "$backup" >/dev/null
-systemctl --user start thoughtflow.service
-```
-
-确认归档成功后，将备份另存到可靠位置。以下演练沿用同一终端里的 `backup` 变量，在新目录中检查备份，避免覆盖正式库。跨机迁移只复制 `vault` 正本，先处理未收录草稿并在新环境重新授权，详见 [存储与恢复](docs/STORAGE.md)。
-
-```bash
-restore=$(mktemp -d "$HOME/tf-restore.XXXXXXXX")
-tar -xzf "$backup" -C "$restore" &&
-  (cd "$HOME/ThoughtFlow" && .venv/bin/python -m thoughtflow --root "$restore/ThoughtFlowData" check)
-```
-
-**升级。** 先备份并停止服务。ZIP 用户保留旧程序目录，用新包在原位置重建 `~/ThoughtFlow` 和虚拟环境。已用 Git 克隆 v0.1.0 的用户，可在干净的旧仓库执行 `git fetch "$HOME/ThoughtFlow-0.1.1.bundle" main` 和 `git merge --ff-only FETCH_HEAD`。随后按第 2 步创建或检查虚拟环境，按第 3 步重新安装服务模板、重读配置并启动。数据始终保留在工程外。
-
-配置依据见 [OpenSSH 本地转发](https://man.openbsd.org/ssh.1)、[Ubuntu 用户后台服务](https://manpages.ubuntu.com/manpages/noble/man1/loginctl.1.html) 和 [systemd 服务输出](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)。
+- [部署与访问](docs/DEPLOYMENT.md) 覆盖目录、旧版接管、离线安装、SSH 转发、模型和 MCP、开机启动及排障。
+- [升级、回滚与恢复](docs/UPGRADE.md) 说明如何选择版本、验证数据、恢复到新目录及显式替换同一知识库。
+- [单用户数据边界](docs/STORAGE.md) 说明原始文件、授权和跨机迁移。备份含个人内容与授权状态，原始资料和模型密钥另行保管。
 
 ## Windows 本机部署
-
 
 1. 安装含 SQLite FTS5 的 64 位 Python，建议 3.12。尚未在 Windows 真机验收。Windows 使用标准 Python 安装并保留 `py` 启动器，或确保 `python` 在 PATH 中可用。将压缩包完整解压到可写目录，例如 `D:\Apps\ThoughtFlow`。
 2. **先双击 `Example.cmd`**。首次启动自动建立独立示例库并打开浏览器，选“打开对应笔记”。示例禁用继承的模型端点，端口为 17839。关闭时在命令窗口按 Ctrl+C。再次打开会保留上次测试内容。
@@ -212,4 +141,4 @@ py -3 scripts/check_trace.py
 node --test tests/test_editor.mjs
 ```
 
-MCP 子进程测试需要装有可选 SDK 的解释器，未安装时该项标记为跳过。前端测试建议 Node.js 24。需要单独重跑容量烟测时，使用 `py -3 scripts/scale.py --count 50001`，只生成临时数据。部署和日常使用不依赖 Node.js。
+MCP 子进程测试需要装有可选 SDK 的解释器，未安装时该项标记为跳过。Ubuntu 运维测试在 Linux、Python 3.12+ 和 Git 齐备时执行，使用临时数据与模拟用户服务管理器。前端测试建议 Node.js 24。需要单独重跑容量烟测时，使用 `py -3 scripts/scale.py --count 50001`，只生成临时数据。部署和日常使用不依赖 Node.js。
