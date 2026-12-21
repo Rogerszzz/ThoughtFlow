@@ -8,7 +8,7 @@
 
 | 场景 | 入口 | 知识库所在位置 |
 |---|---|---|
-| 个人服务器，多设备轮换访问 | [Ubuntu 部署](docs/DEPLOYMENT.md) | 新装用 `~/data/thoughtflow`，旧库沿用 `~/ThoughtFlowData` |
+| 个人服务器，多设备轮换访问 | [Ubuntu 部署](docs/DEPLOYMENT.md) | 新装默认用 `~/data/thoughtflow`，旧库沿用 `~/ThoughtFlowData` |
 | 工作电脑独立使用 | Windows 下双击 `Start.cmd` | Windows 的 `%USERPROFILE%\ThoughtFlowData` |
 | 体验合成示例 | Ubuntu 下用示例命令，Windows 下双击 `Example.cmd` | 各自用户目录下的 `ThoughtFlowExample` |
 
@@ -20,7 +20,7 @@
 
 ### 首次安装或接管 0.1.1
 
-在电脑的 PowerShell 中建立 SSH 隧道，替换用户名和服务器地址。已有 Windows 工作台占用本地 17838 时先退出。
+在电脑的 PowerShell 中建立 SSH 隧道，替换用户名和服务器地址。下文默认端口为 17838。自选端口时，隧道两端也改成同一端口。
 
 ```powershell
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:17838:127.0.0.1:17838 ubuntu@your-server
@@ -34,10 +34,18 @@ sudo apt-get install -y git python3 python3-venv
 mkdir -p "$HOME/workspace"
 git clone https://github.com/Rogerszzz/ThoughtFlow.git "$HOME/workspace/ThoughtFlow"
 cd "$HOME/workspace/ThoughtFlow"
-./scripts/install.sh HEAD && cat "$XDG_RUNTIME_DIR/thoughtflow-entry"
+./scripts/install.sh HEAD
 ```
 
-脚本从已提交的 Git 版本创建独立运行目录和虚拟环境，完成自检后启用用户服务。仅在首次需要 MCP 或 PDF 时改用 `./scripts/install.sh HEAD --with-optional`。工作台仅监听 `127.0.0.1:17838`。保持 SSH 连接，在电脑浏览器中打开最后一行带 `/start?ticket=` 的完整链接，仅可使用一次。请勿转发。
+**自选目录和端口**时，用下列命令替换上面最后一行，首次安装只执行一次。只传需要改的参数即可。选择当前用户可写的独立目录。
+
+```bash
+./scripts/install.sh HEAD --install-dir "$HOME/services/thoughtflow" --port 18080
+```
+
+可用 `--data-dir`、`--backup-dir` 和 `--keep-releases` 另选知识库、备份目录和保留版本数。需要 MCP 或 PDF 时加 `--with-optional`。首次安装成功后，脚本保存设置到 `~/.config/thoughtflow/deploy.conf`。后续命令从这里读取配置。详见 [部署选项与已有安装](docs/DEPLOYMENT.md)。
+
+同一个 Python 服务提供前端网页、Notebook 浏览器资源和后端 API，共用一个回环端口。无需单独构建或发布前端。保持 SSH 连接，运行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`。在电脑浏览器中打开最后一行带 `/start?ticket=` 的完整链接，仅可使用一次。请勿转发。
 
 ### 日常操作
 
@@ -47,12 +55,13 @@ cd "$HOME/workspace/ThoughtFlow"
 |---|---|
 | 查看部署 | `./scripts/status.sh` 显示当前、上个版本、安装记录、数据位置与健康状态 |
 | 升级 | `git pull --ff-only && ./scripts/deploy.sh HEAD`。也可传入已获取的可信标签或提交 SHA。切换前自动备份并在副本上验证 |
+| 切换服务端口 | `./scripts/deploy.sh HEAD --port 18080`。将同时发布所选提交，健康检查通过后才保存新端口 |
 | 回滚程序 | `./scripts/rollback.sh` 切回上一版，保留新增笔记与实验 |
-| 备份数据 | `./scripts/backup.sh` 在 `~/backups/thoughtflow/` 生成归档和校验文件，原先运行的服务会重启 |
+| 备份数据 | `./scripts/backup.sh` 默认在 `~/backups/thoughtflow/` 生成归档和校验文件，原先运行的服务会重启 |
 | 验证备份 | `./scripts/restore.sh "$archive"` 默认只演练。`archive` 为上一步输出的归档完整路径 |
 | 获取新入口 | 仅在服务重新启动后执行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`。重复读取不会签发新链接 |
 
-程序位于 `~/apps/thoughtflow/releases/`，服务始终从 `current` 启动，保留最多三个受管版本。个人库、备份和 `~/.config/thoughtflow/model.env` 独立保存。遇到冲突的两套库、自定义服务或不兼容的数据格式，脚本会停止并提示检查。
+程序默认位于 `~/apps/thoughtflow/releases/`，服务始终从安装目录下的 `current` 启动，默认保留三个受管版本。个人库、备份和 `~/.config/thoughtflow/model.env` 独立保存。遇到冲突的两套库、自定义服务或不兼容的数据格式，脚本会停止并提示检查。
 
 - [部署与访问](docs/DEPLOYMENT.md) 覆盖目录、旧版接管、离线安装、SSH 转发、模型和 MCP、开机启动及排障。
 - [升级、回滚与恢复](docs/UPGRADE.md) 说明如何选择版本、验证数据、恢复到新目录及显式替换同一知识库。

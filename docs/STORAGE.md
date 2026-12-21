@@ -13,7 +13,7 @@
 | `runtime/control.sqlite` | 设置、任务、回执、未采纳的草稿、原件路径、客户端和授权 | 仅本机运维备份可包含。跨环境移动只复制正本时会丢失草稿与运行设置，应先处理草稿，重新配置授权 |
 | 进程内存 | 站内对话暂存、当前浏览器会话和一次性入口 | 重启不保留。重要讨论应先结束并收录。模型密钥由进程环境提供 |
 
-Ubuntu 托管安装将固定的 `~/apps/thoughtflow/data` 链接至新库 `~/data/thoughtflow` 或接管的 `~/ThoughtFlowData`。CLI 和 MCP 需要传入同一 `--root`。程序回滚保留当前数据。备份包含本机授权和草稿，正式恢复会保留替换前的完整目录，详见 [升级与恢复](UPGRADE.md)。
+Ubuntu 托管安装将程序目录下的 `data` 链接指向实际知识库。新装默认使用 `~/data/thoughtflow`，旧版可沿用 `~/ThoughtFlowData`，也可在首次安装时指定 [独立路径](DEPLOYMENT.md)。CLI 和 MCP 需要传入同一 `--root`。程序回滚保留当前数据。备份包含本机授权和草稿，正式恢复会保留替换前的正本和运行数据，详见 [升级与恢复](UPGRADE.md)。
 
 Windows 数据目录默认为 `%USERPROFILE%\ThoughtFlowData`，示例使用 `%USERPROFILE%\ThoughtFlowExample`。工作和个人使用不同的数据根目录与客户端令牌。相同操作系统用户有读取本地文件的能力。程序没有提供独立的系统账户隔离或静态加密。
 

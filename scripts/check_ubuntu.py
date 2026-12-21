@@ -81,7 +81,10 @@ def main():
             check(json.loads(request(url, '/health')[0])['service'] == 'ThoughtFlow', '健康检查失败')
             request(url, '/v2/board', body={}, expect=401)
             cookie = login(url)
-            check(b'ThoughtFlow' in request(url, '/')[0], '首页缺失')
+            html = request(url, '/')[0]
+            check(b'ThoughtFlow' in html, '首页缺失')
+            for name in (b'app.js', b'style.css'):
+                check(name in html and request(url, '/' + name.decode())[0], '前端资源缺失')
             check(request(url, '/kernel/pyodide.asm.wasm')[0][:4] == b'\0asm', '浏览器内核缺失')
             note = json.loads(request(url, '/v2/save', cookie,
                                      {'title':'测试笔记','body':'验证知识库重启后能检索'} )[0])

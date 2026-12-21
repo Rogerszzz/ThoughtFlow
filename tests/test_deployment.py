@@ -1,9 +1,11 @@
 """Linux integration tests. Substitute the user manager, never the Git/HTTP/data paths."""
 import contextlib
 import hashlib
+import http.client
 import io
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import socket
@@ -66,10 +68,12 @@ class UserManager:
             self.starts += 1
             config = dict(line.split('=', 1) for line in unit.read_text().splitlines() if '=' in line)
             cwd = config['WorkingDirectory'].replace('%h', str(self.install.home))
-            cmd = [arg.replace('%h', str(self.install.home)) for arg in config['ExecStart'].split()]
+            cmd = [arg.replace('%h', str(self.install.home)) for arg in shlex.split(config['ExecStart'])]
             assert (self.install.data / 'vault/vault.json').is_file()
-            assert cmd[-2:] == ['--port', '17838']
-            cmd[-1] = str(ubuntu.PORT)
+            # The unit starts on the candidate port before the saved port changes.
+            assert cmd[-2] == '--port' and 1 <= int(cmd[-1]) <= 65535
+            assert cmd[0] == str(self.install.current / '.venv/bin/python')
+            assert cmd[cmd.index('--root') + 1] == str(self.install.data)
             env = {k: v for k, v in os.environ.items() if not k.startswith('THOUGHTFLOW_')}
             self.process = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, env=env, umask=0o077)
         elif action not in ('daemon-reload', 'reset-failed'):
@@ -101,8 +105,10 @@ class Deployment(unittest.TestCase):
         shutil.copytree(PROJECT / 'thoughtflow', repo / 'thoughtflow',
                         ignore=shutil.ignore_patterns('__pycache__'))
         (repo / 'web/kernel').mkdir(parents=True)
-        (repo / 'web/index.html').write_text('ThoughtFlow')
+        for name in ('index.html', 'app.js', 'style.css'):
+            shutil.copyfile(PROJECT / 'web' / name, repo / 'web' / name)
         (repo / 'web/kernel/pyodide.asm.wasm').write_bytes(b'\0asm')
+        shutil.copytree(PROJECT / 'deploy', repo / 'deploy')
         (repo / 'scripts').mkdir()
         shutil.copyfile(PROJECT / 'scripts/check_ubuntu.py', repo / 'scripts/check_ubuntu.py')
         self.git('init', '-q')
@@ -132,10 +138,11 @@ class Deployment(unittest.TestCase):
         (self.repo / 'dirty.txt').write_text('untracked')
         (self.repo / 'web/index.html').write_text('dirty')
         self.run_op('install', 'v0.1.2')
-        self.assertTrue(self.manager.enabled and ubuntu.healthy())
+        self.assertTrue(self.manager.enabled and ubuntu.healthy(self.install.settings.port))
         self.assertEqual(app.data_root(), app.home / 'data/thoughtflow')
         self.assertFalse((app.current / 'dirty.txt').exists())
-        self.assertEqual((app.current / 'web/index.html').read_text(), 'ThoughtFlow')
+        self.assertEqual((app.current / 'web/index.html').read_bytes(),
+                         (PROJECT / 'web/index.html').read_bytes())
         self.assertFalse((app.current / '.git').exists())
         self.git('restore', 'web/index.html')
         (self.repo / 'dirty.txt').unlink()
@@ -154,7 +161,7 @@ class Deployment(unittest.TestCase):
         self.assertEqual(Store(app.data).verify(), after)
         self.run_op('status')
         self.run_op('rollback', 'v0.1.3')
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
 
     def test_failed_activation_restores_service_and_links(self):
         app = self.install
@@ -164,7 +171,7 @@ class Deployment(unittest.TestCase):
         self.manager.fail_next_start = True
         with self.assertRaisesRegex(RuntimeError, '健康检查'):
             self.run_op('deploy')
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
         self.assertEqual(app.current.resolve().name, 'v0.1.2')
         self.assertFalse(app.previous.is_symlink())
         self.assertEqual(Store(app.data).verify(), stats)
@@ -182,9 +189,10 @@ class Deployment(unittest.TestCase):
         self.assertFalse((app.home / 'data/thoughtflow').exists())
         self.manager.stop()
         app.data.unlink()
+        app.config.unlink()
         Store(app.home / 'data/thoughtflow')
         with self.assertRaisesRegex(ValueError, '两处'):
-            app.data_root(first=True)
+            self.run_op('install')
         ubuntu.write_file(app.unit, b'custom')
         with self.assertRaisesRegex(ValueError, '自定义'):
             app.check_service(first=True)
@@ -213,13 +221,13 @@ class Deployment(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '健康检查'):
             self.run_op('restore', archive, '--apply')
         self.assertEqual(Store(app.data).verify(), second)
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
         self.run_op('restore', archive, '--apply')
         self.assertEqual(Store(app.data).verify(), first)
         saved = next(app.data_root().parent.glob('thoughtflow.before-*'))
         self.assertEqual(Store(saved).verify(), second)
         self.assertEqual(cfg.read_bytes(), b'EXAMPLE=outside')
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
 
     def test_bad_archive_foreign_vault_and_writer(self):
         app = self.install
@@ -260,7 +268,7 @@ class Deployment(unittest.TestCase):
         with mock.patch.object(snapshots, 'save', side_effect=OSError('模拟空间不足')):
             with self.assertRaisesRegex(OSError, '空间不足'):
                 self.run_op('backup')
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
         self.assertEqual(app.current.resolve().name, 'v0.1.2')
         self.assertEqual(self.manager.starts, 2)
 
@@ -296,7 +304,7 @@ class Deployment(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_op('deploy')
         self.assertEqual(app.current.resolve().name, 'v0.1.2')
-        self.assertTrue(ubuntu.healthy())
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
         self.assertEqual(Store(app.data).verify()['objects'], 1)
 
     def test_restore_offline_keeps_service_stopped(self):
@@ -305,7 +313,7 @@ class Deployment(unittest.TestCase):
         self.manager.stop()
         self.run_op('backup')
         self.run_op('restore', next(app.backups.glob('*.tar.gz')), '--apply')
-        self.assertFalse(ubuntu.healthy())
+        self.assertFalse(ubuntu.healthy(self.install.settings.port))
         self.assertEqual(self.manager.starts, 1)
 
     def test_first_install_failure_preserves_legacy_data(self):
@@ -320,3 +328,152 @@ class Deployment(unittest.TestCase):
         self.assertFalse(self.manager.enabled)
         self.assertEqual(app.unit.read_bytes(), app.legacy)
         self.assertEqual(Store(old.root).id, old.id)
+
+    def test_custom_install_persists_across_operations(self):
+        home = self.install.home
+        app = home / 'opt/自用 软件'
+        data = home / 'data1/学习与实验'
+        backups = home / 'archive/bak=1'
+        with contextlib.closing(socket.socket()) as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        self.run_op('install', '--install-dir', app, '--data-dir', data,
+                    '--backup-dir', backups, '--port', port, '--keep-releases', 2)
+        config = self.install.config
+        original = config.read_bytes()
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+        self.assertIn(f'INSTALL_DIR={app}', original.decode())
+        self.assertTrue(ubuntu.healthy(port))
+        self.assertEqual((app / 'data').resolve(), data)
+        self.assertEqual(self.install.data_root(), data)
+        # Reopen from disk with no CLI overrides, just like separate shell invocations.
+        self.install = self.manager.install = ubuntu.Installation(home)
+        self.run_op('status')
+        self.assertEqual(self.install.settings.port, port)
+        before = self.note('单独磁盘上的笔记')
+        self.run_op('backup')
+        archive = next(backups.glob('*.tar.gz'))
+        for version in ('0.1.3', '0.1.4'):
+            self.commit(version)
+            self.run_op('deploy')
+        self.assertEqual({p.name for p in self.install.managed()}, {'v0.1.3', 'v0.1.4'})
+        self.run_op('rollback')
+        self.assertEqual(self.install.current.resolve().name, 'v0.1.3')
+        self.note('备份之后')
+        with self.assertRaisesRegex(ValueError, '演练目录'):
+            self.run_op('restore', archive, '--to', data / 'copy')
+        self.run_op('restore', archive, '--apply')
+        self.assertEqual(Store(data).verify(), before)
+        self.assertEqual(config.read_bytes(), original)
+        self.assertEqual(len(list(backups.glob('*.tar.gz'))), 4)
+        self.assertTrue(ubuntu.healthy(port))
+        for name in ('apps/thoughtflow', 'data/thoughtflow', 'backups/thoughtflow'):
+            self.assertFalse((home / name).exists())
+
+    def test_default_install_upgrades_without_config(self):
+        self.run_op('install')
+        app = self.install
+        saved_config = app.config.read_bytes()
+        app.config.unlink()
+        before = self.note('兼容旧版 0.1.2')
+        self.commit('0.1.3')
+        self.run_op('deploy')
+        self.assertEqual(app.config.read_bytes(), saved_config)
+        self.assertEqual(Store(app.data).verify(), before)
+        self.assertEqual(app.settings.keep, 3)
+        self.assertEqual(app.data_root(), app.home / 'data/thoughtflow')
+        self.assertEqual(app.unit.read_bytes(), app.template)
+
+    def test_invalid_options_do_not_install(self):
+        home = self.install.home
+        (home / 'alias').symlink_to(home / 'workspace')
+        for args in [('--port', '0'), ('--port', '65536'), ('--keep-releases', '1'),
+                     ('--install-dir', 'relative'), ('--install-dir', ''),
+                     ('--data-dir', self.repo / 'vault'),
+                     ('--install-dir', home / 'alias/app'),
+                     ('--install-dir', home / 'myapp', '--backup-dir', home / 'myapp/cache'),
+                     ('--data-dir', home / 'test', '--backup-dir', home / 'test'),
+                     ('--backup-dir', home / 'data'), ('--install-dir', home / 'x%h'),
+                     ('--data-dir', str(home) + '/bad\nPORT=0')]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.run_op('install', *args)
+        self.assertFalse(self.install.config.exists())
+        self.assertFalse(self.install.unit.exists())
+        self.assertEqual(self.manager.starts, 0)
+
+    def test_bad_or_changed_config_fails_closed(self):
+        self.run_op('install')
+        app = self.install
+        raw = app.config.read_text()
+        before = self.note('不得切换到空库')
+        for data in [raw + 'PORT=1234', raw + 'OTHER=bad', 'INSTALL_DIR=/opt/tf',
+                     raw.replace('KEEP_RELEASES=3', 'KEEP_RELEASES=0'),
+                     raw.replace('DATA_DIR=', 'DATA_DIR=/tmp/mismatch')]:
+            app.config.write_text(data)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.run_op('backup')
+        app.config.write_text(raw)
+        with self.assertRaisesRegex(ValueError, '已存在'):
+            self.run_op('install', '--data-dir', app.home / 'other')
+        self.assertEqual(Store(app.data).verify(), before)
+        self.assertEqual(self.manager.starts, 1)
+
+    def test_restore_data_on_dedicated_volume(self):
+        data = self.install.home / 'volume/managed'
+        data.mkdir(parents=True)
+        data.parent.chmod(0o555)
+        self.addCleanup(data.parent.chmod, 0o755)
+        self.run_op('install', '--data-dir', data)
+        initial = self.note('独立数据盘')
+        self.run_op('backup')
+        archive = next(self.install.backups.glob('*.tar.gz'))
+        current = self.note('恢复前')
+        with mock.patch.object(Path, 'is_mount', return_value=True):
+            self.run_op('restore', archive, '--apply')
+        saved = next(data.glob('.before-*'))
+        self.assertEqual(Store(saved).verify(), current)
+        self.assertEqual(Store(data).verify(), initial)
+        self.assertTrue(ubuntu.healthy(self.install.settings.port))
+
+    def test_failed_custom_install_leaves_no_config(self):
+        app = self.install
+        self.manager.fail_next_start = True
+        with self.assertRaisesRegex(RuntimeError, '健康检查'):
+            self.run_op('install', '--install-dir', app.home / 'custom-app',
+                        '--data-dir', app.home / 'custom-data')
+        self.assertFalse(app.config.exists())
+        self.assertFalse(app.unit.exists())
+        self.assertFalse(app.current.is_symlink())
+        self.assertFalse(app.data.is_symlink())
+
+    def test_changing_port_preserves_previous_service_on_failure(self):
+        self.run_op('install')
+        app = self.install
+        old_port, original = app.settings.port, app.config.read_bytes()
+        with contextlib.closing(socket.socket()) as taken:
+            taken.bind(('127.0.0.1', 0))
+            taken.listen()
+            new_port = taken.getsockname()[1]
+            with self.assertRaisesRegex(OSError, '不可用'):
+                self.run_op('deploy', '--port', new_port)
+            self.assertEqual(self.manager.starts, 1)
+            self.assertTrue(ubuntu.healthy(old_port))
+        self.manager.fail_next_start = True
+        with self.assertRaisesRegex(RuntimeError, '健康检查'):
+            self.run_op('deploy', '--port', new_port)
+        self.assertEqual(app.config.read_bytes(), original)
+        self.assertTrue(ubuntu.healthy(old_port))
+        self.run_op('deploy', '--port', new_port)
+        self.run_op('status')
+        self.assertEqual(app.settings.port, new_port)
+        self.assertFalse(app.previous.is_symlink())
+        self.assertTrue(ubuntu.healthy(new_port))
+        self.assertFalse(ubuntu.healthy(old_port))
+        with contextlib.closing(http.client.HTTPConnection('127.0.0.1', new_port, timeout=3)) as client:
+            for path in ('/', '/app.js', '/style.css', '/kernel/pyodide.asm.wasm'):
+                client.request('GET', path)
+                response = client.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertTrue(response.read())
+            client.request('POST', '/v2/board', b'{}')
+            self.assertEqual(client.getresponse().status, 401)
