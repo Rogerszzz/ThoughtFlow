@@ -1,0 +1,123 @@
+{
+  "schema": "zy-vault/1",
+  "vault_id": "va_000000000001",
+  "domain": "demo",
+  "mode": "sample",
+  "generation": 2,
+  "objects": 19,
+  "edges": 6,
+  "missing": [],
+  "omitted": [],
+  "files": [
+    {
+      "path": "books/bk_000000000001.yaml",
+      "size": 144,
+      "sha256": "25ec74efa7cc9f7c3fad29f4fbb45175d6a1d57ad00cd94167d46a949d79e074"
+    },
+    {
+      "path": "cards/ca_000000000001.yaml",
+      "size": 335,
+      "sha256": "33eeb98f549a044e337574b6f3580dbdc3042470d3c5699489197d9cea6420d5"
+    },
+    {
+      "path": "concepts/co_000000000001.yaml",
+      "size": 217,
+      "sha256": "a84c8fb8377eae47abc45c39c4629511aed0f905f91284fbe4d41857e5a68604"
+    },
+    {
+      "path": "concepts/co_000000000002.yaml",
+      "size": 219,
+      "sha256": "5755c56fc7b6c266da192a7faefc4eca250babe2899f3141f371b14f4fb471b9"
+    },
+    {
+      "path": "contexts/cx_000000000001.yaml",
+      "size": 305,
+      "sha256": "3e8caf2b15254b5201b223c9063972c1ea5e295231cf3266a647714d6abeac07"
+    },
+    {
+      "path": "edges/ed_000000000001.yaml",
+      "size": 384,
+      "sha256": "f94ce49da1f4fcbe050ce7f34cb6e8f5c421f4c899b3cf41294846709aa41739"
+    },
+    {
+      "path": "edges/ed_000000000002.yaml",
+      "size": 406,
+      "sha256": "efe79dad9de5fef6333bd6d5d182cff85c8e3d24fcd5b1e07c8910c2eef78b80"
+    },
+    {
+      "path": "edges/ed_000000000003.yaml",
+      "size": 375,
+      "sha256": "a8ece24ba6da6865c2a1b0ece977103583b8fe2257958958cf8229cf81c61233"
+    },
+    {
+      "path": "edges/ed_000000000004.yaml",
+      "size": 346,
+      "sha256": "c6b95f8855264026378d135a907ca44f98bb0be5713c409662a060fb599779b2"
+    },
+    {
+      "path": "edges/ed_000000000005.yaml",
+      "size": 362,
+      "sha256": "10cfdb80a9d0c85188fb8fba819c9a4ad0836052f9562eb7e5fcf6072e603143"
+    },
+    {
+      "path": "edges/ed_000000000006.yaml",
+      "size": 381,
+      "sha256": "9c3c56318be26fff19696c8523c07e578edb122f006a6490a71f1983dad31f8f"
+    },
+    {
+      "path": "experiments/time_scale.ipynb",
+      "size": 2048,
+      "sha256": "af9d35aa3e03344c30acd89dd68d6c3ee519cb452ef3415652b57409b266bbcf"
+    },
+    {
+      "path": "experiments/时间缩放实验.md",
+      "size": 666,
+      "sha256": "784c0f6a28ea2dfda60898a578ae139d1567d3d1e48a1bf9f50354ce4239ae40"
+    },
+    {
+      "path": "fragments/保持初速度要换一个条件.md",
+      "size": 2112,
+      "sha256": "0877878afecf967ae06751f87bc273951c121cc458ac4ab9679b893a1c5361ba"
+    },
+    {
+      "path": "history/gp_000000000001/1/object.yaml",
+      "size": 234,
+      "sha256": "065dbbf87cb2aea3fe1345defb139ed6d0cb36dbf332d6664e817697c570ab0b"
+    },
+    {
+      "path": "learning/rv_000000000001.yaml",
+      "size": 273,
+      "sha256": "f5caacf989817a74ef802b499af67da3ced14dec0d935aa3d6cb62925e01ba7e"
+    },
+    {
+      "path": "notes/时间缩放.md",
+      "size": 817,
+      "sha256": "669caa23de99112dffe0b450e8407bbea045277ed408f054055f62000dba0954"
+    },
+    {
+      "path": "questions/gp_000000000001.yaml",
+      "size": 343,
+      "sha256": "08da86470b8f00a278b6fab66e8259bd95d9dfacb139e1098ea436333f774032"
+    },
+    {
+      "path": "questions/gp_000000000002.yaml",
+      "size": 240,
+      "sha256": "5b5e692cb794307cacaa4bd929a414801025c65f86c7d178cc8f807641daef9a"
+    },
+    {
+      "path": "stages/第一次讨论.md",
+      "size": 617,
+      "sha256": "5eb7ff25787dab87dcf147aa8beb3e24946489ab280f5f79397c442142ed68a2"
+    },
+    {
+      "path": "stages/第二次讨论.md",
+      "size": 732,
+      "sha256": "ef53d1a349fca5b5c2db4c8c734f4dc78fdfbbf47b36b4e76868bfd3c970a0a5"
+    },
+    {
+      "path": "vault.yaml",
+      "size": 101,
+      "sha256": "0c75e9997382a2989ca01e7b869c6b2379fcb2740c71c4e227e04c02307de468"
+    }
+  ]
+}

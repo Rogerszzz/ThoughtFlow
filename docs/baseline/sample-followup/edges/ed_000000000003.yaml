@@ -1,0 +1,16 @@
+id: ed_000000000003
+kind: edge
+rev: 1
+title: 固定初速的边界问题
+owner: human
+updated_at: '2026-11-19T10:00:00+08:00'
+src: gp_000000000001
+type: asks_about
+dst: co_000000000001
+context_id: cx_000000000001
+reason: 需要分辨保持曲线与保持物理速度两个条件。
+evidence:
+- target_id: st_000000000001
+  target_rev: 1
+  locator: claims/c1
+state: confirmed

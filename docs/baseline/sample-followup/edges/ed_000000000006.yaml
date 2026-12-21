@@ -1,0 +1,16 @@
+id: ed_000000000006
+kind: edge
+rev: 1
+title: 第二次讨论支持新增解释
+owner: ai
+updated_at: '2026-12-19T10:00:00+08:00'
+src: st_000000000002
+type: supports
+dst: fr_000000000001
+context_id: cx_000000000001
+reason: 起点条件来自物理速度与归一化斜率的换算关系。
+evidence:
+- target_id: st_000000000002
+  target_rev: 1
+  locator: claims/c2
+state: proposed

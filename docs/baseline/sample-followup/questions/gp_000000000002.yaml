@@ -1,0 +1,9 @@
+id: gp_000000000002
+kind: gap
+rev: 1
+title: 多约束可行性
+owner: ai
+updated_at: '2026-12-19T10:00:00+08:00'
+state: open
+origin: user
+prompt: 给定起点斜率后，怎样判断末端速度、位移及更多约束能否同时满足？

@@ -1,0 +1,16 @@
+id: ed_000000000004
+kind: edge
+rev: 1
+title: 阶段材料中的依据
+owner: human
+updated_at: '2026-11-19T10:00:00+08:00'
+src: st_000000000001
+type: supports
+dst: cx_000000000001
+context_id: cx_000000000001
+reason: 只讨论固定多项式的情况。
+evidence:
+- target_id: st_000000000001
+  target_rev: 1
+  locator: claims/c1
+state: confirmed

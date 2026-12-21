@@ -1,0 +1,11 @@
+id: cx_000000000001
+kind: context
+rev: 1
+title: 轨迹中的时间缩放
+owner: ai
+updated_at: '2026-11-19T10:00:00+08:00'
+concept_id: co_000000000001
+note_id: nt_000000000001
+section_id: slope
+lens: 速度的物理单位
+explanation: 归一化斜率需除以运动时长，才是每秒的位移变化。

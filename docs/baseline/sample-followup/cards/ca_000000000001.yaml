@@ -1,0 +1,13 @@
+id: ca_000000000001
+kind: card
+rev: 1
+title: 固定曲线时的边界速度
+owner: ai
+updated_at: '2026-11-19T10:00:00+08:00'
+context_id: cx_000000000001
+prompt: 两秒改四秒，初速度怎么变？
+answer: 固定归一化位移时从 6 降至 3 mm/s。
+basis_refs:
+- target_id: st_000000000001
+  target_rev: 1
+  locator: claims/c1
