@@ -354,7 +354,8 @@ class Tx:
         for oid,a in pending.items():
             ext, raw = encode(a)
             sha = digest(raw)
-            file = f"{a['kind']}s/{oid}/{a['rev']:06d}-{sha[:12]}.{ext}"
+            folder = 'analyses' if a['kind']=='analysis' else a['kind']+'s'
+            file = f"{folder}/{oid}/{a['rev']:06d}-{sha[:12]}.{ext}"
             p = self.vault / file
             check(self.vault in p.resolve().parents, '资产路径越界')
             if p.exists():
