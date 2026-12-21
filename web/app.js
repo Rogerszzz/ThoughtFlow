@@ -28,11 +28,11 @@ const name=id=>B.concepts.find(c=>c.id===id)?.title||[...B.notes,...B.stages].fi
 function row(a){
  return `<div class="item">${badge(icons[a.kind]||'File',a.kind)}<div class="flex1"><button class="itemTitle" data-a="open:${a.id}">${e(a.title)}</button>
  <div class="meta">${a.format==='ipynb'?'Notebook':types[a.kind]} · ${e(clock(a))} ${a.locator?' · '+e(a.locator):''} ${chipTags(a)}</div>
- ${a.summary?`<div class="abstract">${e(a.summary)}</div>`:''}</div>${ico('open:'+a.id,'ChevronRight','查看')}</div>`
+ ${a.summary?`<div class="abstract">${e(a.summary.replace(/^#{1,6} +/gm,'').replaceAll('**',''))}</div>`:''}</div>${ico('open:'+a.id,'ChevronRight','查看')}</div>`
 }
 function refs(a){
  return (a.refs||[]).map(r=>`<div class="quote"><p>${e(r.quote)}</p>
- ${link('ref:'+pick(r)+':'+encodeURIComponent(r.locator),'v'+r.rev+' · '+r.locator,'Quote')}</div>`).join('')
+ ${link('ref:'+pick(r)+':'+encodeURIComponent(r.locator),'v'+r.rev+' · '+r.locator.replace(/^(单元 \d+) · .+$/,'$1'),'Quote')}</div>`).join('')
 }
 const tip=t=>'<p class="hint">'+e(t)+'</p>'
 const newGoal=link('goal','添加目标','Plus')
@@ -148,7 +148,7 @@ function settings(){
 function sourceBody(a){
  if(a.book)return a.book.cells.map((c,i)=>`<div class="origin" data-loc="单元 ${i+1} · ${c.id}"><small>单元 ${i+1} · ${c.id}</small>${c.cell_type==='markdown'?markdown(contents(c.source),c.attachments):'<pre>'+e(contents(c.source))+'</pre>'+showOutputs(c)}</div>`).join('')
  if(a.kind==='source')return tip('原文件校验值 SHA-256　'+a.digest)+(a.missing?.length?tip('未提取文字的位置有 '+a.missing.join('、')):'')+a.parts.map(p=>`<div class="origin" data-loc="${e(p.at)}"><small>${e(p.at)}</small><pre>${e(p.text)}</pre></div>`).join('')
- if(['note','stage','run','analysis','concept'].includes(a.kind))return (a.body||'').split(/\r?\n/).map((s,i)=>`<div class="origin" data-loc="第 ${i+1} 行"><small>第 ${i+1} 行</small><pre>${e(s)}</pre></div>`).join('')
+ if(['note','stage','run','analysis','concept'].includes(a.kind))return (a.body||'').split(/\r?\n/).map((s,i)=>!s.trim()?'':`<div class="origin" data-loc="第 ${i+1} 行"><small>第 ${i+1} 行</small><pre>${e(s)}</pre></div>`).join('')
  return `<div class="prose">${markdown(a.body||'')}</div>`
 }
 async function detail(d,loc){
@@ -157,12 +157,13 @@ async function detail(d,loc){
  const grantable=!old&&['note','stage','card','concept','run','goal'].includes(a.kind)&&B.clients.some(c=>c.enabled&&c.readable)
  const citable=['note','source','stage','run','analysis','concept'].includes(a.kind)
  const bar=actions(ico('back','ChevronLeft','返回'),tag((types[a.kind]||'记录')+' · v'+a.rev),editing?`<span id="saved">已保存 · v${a.rev}</span>${button('download','下载','Download','quiet note-export')}<button class="soft" id="record-run" data-a="run" ${!a.book?'hidden':''}>${I('FlaskConical')}归档实验</button>`:'',old?link('open:'+a.id,'打开当前版'):'',
- a.kind==='card'?button('evidence','导出结论与出处','Download','line'):'',citable?button('card','记下结论','BookmarkPlus','line'):'',!old&&citable&&a.kind!=='analysis'?button('analyze:'+a.id,'分析本次','Sparkles','soft'):'',grantable?button('share','授权','KeyRound'):'')
+ a.kind==='card'?(!old?button('amend','修订结论','PenLine','soft'):'')+button('evidence','导出结论与出处','Download','line'):'',citable?button('card','记下结论','BookmarkPlus','line'):'',!old&&citable&&a.kind!=='analysis'?button('analyze:'+a.id,'分析本次','Sparkles','soft'):'',grantable?button('share','授权','KeyRound'):'')
  const header=editing?'<section id="edit"></section>':panel(head(a.title,'',fmt(Date.parse(a.updated_at),true))+
  actions(chipTags(a),!old&&Object.keys(types).slice(0,7).includes(a.kind)?link('retag','修改标签'):'',a.kind==='concept'?link('rate','自评理解','ClipboardCheck'):'')+
  (a.origin?tip('原讨论定位　'+a.origin.conversation_key+' / '+a.origin.segment_key+' · 修订 '+a.origin.revision):'')+
  (a.kind==='run'?tip('运行环境　'+a.environment+'　输入　'+a.params+'　记录输出 '+a.output_count+' 项')+(a.concept?openBtn({id:a.concept},'关联知识点'):''):'')+
  (a.kind==='analysis'?tip('整理方式　'+a.method):'')+
+ (a.kind==='card'&&a.rev>1?actions(link('ref:'+a.id+':'+(a.rev-1)+':%E5%8E%86%E5%8F%B2','查看上一版','History'),e(a.reason||'标签更新')):'')+
  (a.kind==='goal'?goal(a):sourceBody(a))+(a.condition?tip('适用条件　'+a.condition):'')+
  (a.ratings?tip(Object.keys(dims).map(k=>dims[k]+' · '+({clear:'清楚',partial:'部分清楚',unsure:'不稳'}[a.ratings[k]]||'未评')).join('　')):'')+
  (a.refs?.length?part('来源与版本')+refs(a):'')+(a.parent&&!a.refs?.length?openBtn({id:a.parent},'回到关联内容'):''))
@@ -174,7 +175,7 @@ async function detail(d,loc){
  }
  const analyses=d.analyses.map(r=>`<section class="analysis">${tag(r.refs[0].rev===a.rev?r.method:'旧版本 · '+r.method)}
  <p>${e(r.body)}</p>${r.suggestion?tip('条件 · '+r.suggestion):''}${r.question?tip('再想一步 · '+r.question):''}
- ${r.names?.length?tip('候选知识点 · '+r.names.join('、')):''}${refs(r)}${openBtn(r,'查看并引用')}</section>`).join('')
+ ${r.names?.length&&r.refs[0].rev===a.rev?tip('候选知识点，确认后加入图谱')+actions(...r.names.filter(n=>!d.linked.some(c=>c.kind==='concept'&&c.title===n)).map(n=>button('adopt:'+r.id+':'+encodeURIComponent(n),n,'Plus','soft'))):''}${refs(r)}${openBtn(r,'查看并引用')}</section>`).join('')
  const aside=part('相关知识与记录',link('concept','加知识点','Plus'))+panel(list(d.linked,'可在此添加知识点，分别记录掌握程度。'))+around+
  (['note','source','stage','concept','run'].includes(a.kind)?part('整理结果',link('refresh','更新','RefreshCw'))+panel(analyses||empty('尚无分析结果。任务进度可在讨论与整理中查看。')):'')
  $('main').innerHTML=bar+`<div class="document ${old?'historic':''}"><div>${old?tip('只读快照 · v'+a.rev+'　当前版本为 v'+d.latest+'　'+loc):''}${header}
@@ -295,6 +296,21 @@ async function action(key){
   a.href=URL.createObjectURL(new Blob([r.markdown],{type:'text/markdown;charset=utf-8'}))
   a.download='ThoughtFlow-'+current.id+'-v'+current.rev+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1200)
   return
+ }
+ case 'adopt':{
+  const name=decodeURIComponent(arg)
+  return dialog('确认知识点',tip('在「'+current.title+'」下加入「'+name+'」，保留当前原文的版本与位置。')+field('我的理解（可选）',area('description')),d=>doAction('adopt',{analysis:id,name,...d}),'确认加入')
+ }
+ case 'amend':{
+  const choices=(await api('query',{limit:100})).filter(x=>['note','run','stage','source','concept'].includes(x.kind)).map(x=>[pick(x),x.title+' · v'+x.rev])
+  return dialog('修订结论 · 保留 v'+current.rev,titleField('标题',current.title)+field('修订后的结论',area('conclusion','',current.body,3,'required'))+
+   field('适用条件与例外',area('condition','',current.condition,2))+field('为什么修订',input('reason','新条件、反例或实验结果','','required'))+
+   field('补充来源（可选，最近的材料）',select('origin',[['','沿用现有来源'],...choices]))+
+   field('新增的逐字引文',area('quote','补充来源时填写该版本的原文','',2)),async d=>{
+    const [target,rev]=d.origin.split(':')
+    if(!target&&d.quote)throw Error('请先选择补充来源')
+    await doAction('amend',{...d,id:current.id,base:current.rev,target,rev:+rev},'已保留新旧结论与依据')
+   },'保存新版本')
  }
  case 'card':return dialog('记下结论',tip('将保留「'+current.title+'」的 v'+current.rev+' 快照和原文位置。')+titleField()+rawQuote()+field('我的结论',area('conclusion','','',3,'required'))+field('适用条件与例外',area('condition','','',2))+tagField(current.tags),async d=>openDoc((await api('card',{...d,...capture(),tags:tags(d.tags)})).id))
  case 'run':{

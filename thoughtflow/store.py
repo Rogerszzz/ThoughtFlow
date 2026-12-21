@@ -194,6 +194,7 @@ class Store:
             marker = self.vault / 'vault.json'
             if not marker.is_file():
                 check(not any((self.vault / 'commits').iterdir()), '原始库标识缺失，禁止自动初始化')
+                atomic(self.vault/'.gitattributes',b'* -text\n')
                 atomic(marker, dumps({'vault_id': uid('va'), 'schema': 'thoughtflow/1'}).encode())
             meta = json.loads(marker.read_bytes())
             check(meta['schema'] == 'thoughtflow/1', '资产格式不支持')

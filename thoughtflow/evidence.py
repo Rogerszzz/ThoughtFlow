@@ -53,4 +53,15 @@ def render(s,oid,rev):
             if depth<10:
                 visit(target,depth+1)
     visit(card)
+    if rev>1:
+        content.append('## 修订沿革')
+        for i in range(1,rev+1):
+            item=s.get(oid,i)
+            previous=s.get(oid,i-1) if i>1 else None
+            diff=[r for r in item['refs'] if not previous or r not in previous['refs']]
+            content.extend([f"### v{i} · {item['updated_at']}",
+                           line(item.get('reason','初次记录' if i==1 else '元数据变动')),
+                           block(item['body']), '适用条件　'+line(item.get('condition') or '未说明')])
+            for r in diff:
+                content.append(f"增加引文 §{r['id']}§ · v{r['rev']} · "+line(r['locator']))
     return '\n\n'.join(content)+'\n'

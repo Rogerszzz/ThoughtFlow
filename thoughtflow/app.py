@@ -107,6 +107,10 @@ def execute(s,action,d):
     if action=='evidence':
         from .evidence import render
         return {'markdown':render(s,d['id'],d['rev'])}
+    if action=='amend':
+        return revisions.amend(s,d)
+    if action=='adopt':
+        return revisions.adopt(s,d)
     if action=='card':
         return k.make_card(s,d)
     if action=='feedback':

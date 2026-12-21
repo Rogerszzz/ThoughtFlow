@@ -120,7 +120,11 @@ def save_note(s,d):
     if old and all(old.get(k)==v for k,v in info.items()) and old['title']==title:
         return old
     a=s.put('note',title,oid=oid,base=d.get('base',0),**info)
-    enqueue(s,a,'笔记更新',s.config()['debounce'])
+    if old and all(a.get(key)==old.get(key) for key in ('body','book','question','attachments')):
+        s.db.execute("UPDATE jobs SET status='superseded' WHERE target=? "
+                     "AND status IN ('queued','retry_wait','running')",(a['id'],))
+    else:
+        enqueue(s,a,'笔记更新',s.config()['debounce'])
     return a
 
 
