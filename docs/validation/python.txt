@@ -1,0 +1,31 @@
+test_compatible (test_workflow.Access.test_compatible) ... ok
+test_grants (test_workflow.Access.test_grants) ... ok
+test_http (test_workflow.Access.test_http) ... ok
+test_modes (test_workflow.Access.test_modes) ... ok
+test_stale_job (test_workflow.Access.test_stale_job) ... ok
+test_stdio (test_workflow.Access.test_stdio) ... site-packages/pydantic_settings/sources/utils.py:47: IncompleteFieldDefinitionWarning: Field 'lifespan' has an incomplete definition: its annotation contains an unresolved forward reference, so settings sources may fail to correctly resolve its value. Call `model_rebuild()` on the model where the field is defined, once all the referenced types are defined.
+  warnings.warn(
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+ok
+test_adopt (test_workflow.Evolution.test_adopt) ... ok
+test_amend (test_workflow.Evolution.test_amend) ... ok
+test_instance (test_workflow.Evolution.test_instance) ... ok
+test_interrupted_replay (test_workflow.Evolution.test_interrupted_replay) ... ok
+test_local_tags (test_workflow.Evolution.test_local_tags) ... ok
+test_b01 (test_workflow.Learning.test_b01) ... ok
+test_conflict (test_workflow.Learning.test_conflict) ... ok
+test_contexts (test_workflow.Learning.test_contexts) ... ok
+test_damage (test_workflow.Learning.test_damage) ... ok
+test_evidence (test_workflow.Learning.test_evidence) ... ok
+test_experiment (test_workflow.Learning.test_experiment) ... ok
+test_graph (test_workflow.Learning.test_graph) ... ok
+test_office (test_workflow.Learning.test_office) ... ok
+test_original (test_workflow.Learning.test_original) ... ok
+test_portable (test_workflow.Learning.test_portable) ... ok
+test_stage_document (test_workflow.Learning.test_stage_document) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 1.407s
+
+OK

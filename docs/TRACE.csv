@@ -1,0 +1,56 @@
+﻿需求编号,优先级,原始要求,工作包,验收编号,裁决,实现状态,主要代码,验证入口,现状与缺口
+REQ-IN-001,P0,已授权且具备分段能力的客户端在讨论告一段落后自动提交，知屿自行识别问题与去向。,WP03,AT-IN-001,D02,部分实现,thoughtflow/bridge.py,test_stdio,需要客户端分段事件，真实客户端未联调
+REQ-IN-002,P0,按客户端保留 A 手动、B 先问、C 自动草稿、D 自动归档。个人首选 D，首次接入单独授权。,WP03,AT-IN-002,D07,部分实现,thoughtflow/bridge.py,test_modes,A依赖来源端声明，B单次令牌，C待审，D接收即入库
+REQ-IN-003,P0,阶段材料保留问题演进、可复核的推理依据、反例、方案与代码、疑点、来源和纠错。默认不保留整段聊天。,WP03,AT-IN-003,D02,部分实现,thoughtflow/bridge.py,test_stage_document,已保留角色条件和依据，尚无跨轮反例模型
+REQ-IN-004,P0,自动整理可回放，重复投递、离线重试、乱序均可见且不重复生长。,WP03,AT-IN-004,D07,部分实现,thoughtflow/bridge.py,test_modes,有回执和幂等，待补离线发送箱与乱序修订合并
+REQ-IN-005,P0,按内容选择整理深度。技术研究优先，编码按复用价值，管理和决策保留个人视角。,WP03,AT-IN-005,D02,未实现,,,未自动判断领域与编码复用价值
+REQ-IN-006,P0,本人新建笔记、直接上传 Notebook、资料导入和获准对话均可独立启动知识分析。,WP03,AT-IN-006,D02,部分实现,thoughtflow/app.py,test_original,多入口已接通，跨入口归属需人工核对
+REQ-KN-001,P0,按领域与逻辑章节沉淀可连续阅读的笔记，逐次补充，独立领域单列，共享概念可复用。,WP05,AT-KN-001,D02,部分实现,web/app.js,test_b01,标签汇集和章节编辑已接通，缺书式多篇编排
+REQ-KN-002,P0,用户原文、手改段落、批注与外部编辑成果受保护。AI 修改只出差异建议。,WP02,AT-KN-002,D02,部分实现,thoughtflow/store.py,test_conflict,乐观版本锁与来源保护，外部更改只阻止覆盖
+REQ-KN-003,P0,统一支持 Markdown、公式、Mermaid、图片、表格、通用数据图和代码。,WP05,AT-KN-003,D03,部分实现,web/view.js,renderers,支持通用渲染，外链图片和损坏媒体场景待补
+REQ-KN-004,P0,支持速览、深入、自写理解、知识卡片和章节回跳，卡片随引用版本变化提醒复核。,WP05,AT-KN-004,D08,部分实现,web/app.js,test_evidence,卡片可跳原始位置，速览与深读仍待优化
+REQ-KN-005,P0,只撰写讨论支持的深度。允许必要的短前置解释，明确标记，未探索分支只列问题。,WP05,AT-KN-005,D02,部分实现,thoughtflow/assistant.py,test_compatible,独立简短分析，模型理解边界需人工评估
+REQ-KN-006,P0,每个观点能追到相应阶段、文献位置或实验版本，反例与冲突并列保留。,WP05,AT-KN-006,D08,部分实现,thoughtflow/evidence.py,test_amend,支持版本化多来源，未覆盖全部外部定位有效性
+REQ-KN-007,P0,笔记采用统一编辑界面，默认 Markdown。仅在需要可执行单元时原位转为 Notebook，支持直接上传、编辑和导出。,WP05,AT-KN-007,D03,部分实现,web/blocks.js,long_markdown,分段和插入可用，超长单段与多语言专项待测
+REQ-KG-001,P0,知识关系用独立文本持久化，离开数据库、前端与模型仍可重建、迁移及比较。,WP02,AT-KG-001,D04,部分实现,thoughtflow/store.py,test_portable,纯文本重建已验证，长期格式尚未冻结
+REQ-KG-002,P0,同一概念允许多个语境、解释和理解程度。关系有方向、类型、理由和证据。,WP04,AT-KG-002,D04,部分实现,thoughtflow/knowledge.py,test_contexts,支持按父对象分语境，复杂跨语境桥接未实现
+REQ-KG-003,P0,局部图谱连接已学、在学、待补、未探索、跨域与实验，区分候选和确认。,WP04,AT-KG-003,D04,部分实现,web/app.js,test_graph,仅有已确认连线与独立点，缺多层导航
+REQ-KG-004,P0,改名、移动、合并、拆分、拒绝建议与撤销需保留链路。,WP04,AT-KG-004,D04,部分实现,thoughtflow/knowledge.py,test_graph,有撤销和拒绝，未实现知识点合并拆分
+REQ-KG-005,P1,支持自然生长、指定资料和主动展开的领域地图。共用节点并区分个人学习与资料覆盖。,WP08,AT-KG-005,D04,未实现,,,领域地图的三种展开方式未实现
+REQ-KG-006,P0,AI 提议进入候选层。允许查看前后差异、逐条或选中采纳、改后采纳、暂缓、拒绝与撤销。,WP04,AT-KG-006,D04,部分实现,thoughtflow/revisions.py,test_adopt,知识点确认和关系逐条确认，差异批改界面待补
+REQ-LR-001,P0,复习时可按直觉、变量关系、适用边界、应用、推导独立自评并写一句话，可跳过。,WP06,AT-LR-001,D06,部分实现,thoughtflow/knowledge.py,test_contexts,五维自评已实现，批量操作待补
+REQ-LR-002,P0,速览唤醒与主动回忆可切换，再深入查看原问题、完整笔记及验证。,WP06,AT-LR-002,D06,部分实现,web/app.js,test_b01,可以记录预测并回原文，待补计时速览模式
+REQ-LR-003,P0,首页只推荐一个有理由的动作，可按时间缩短并直接打开原笔记指定段落或实验单元。,WP06,AT-LR-003,D06,部分实现,thoughtflow/knowledge.py,test_b01,单一建议和直达可用，缺空闲时间调节
+REQ-LR-004,P0,本人设定或确认长期能力目标，保留标准、暂停、恢复、完成与退出。无目标也能使用。,WP06,AT-LR-004,D06,部分实现,thoughtflow/app.py,test_contexts,目标启用和状态变更，缺目标标准修订
+REQ-LR-005,P1,从目标、提问缺口、阶段回顾、今日推荐和可用时间五种入口指导学习。按证据动态调整，不强制打卡。,WP08,AT-LR-005,D06,部分实现,thoughtflow/knowledge.py,test_b01,支持一步推荐，未实现完整路径与周期回顾
+REQ-LR-006,P0,分语境列个人证据、本人自评和 AI 建议。批量自评需本人确认范围并保留细项例外。,WP06,AT-LR-006,D06,部分实现,thoughtflow/knowledge.py,test_contexts,自评独立，缺批量预览和多维历史趋势
+REQ-EX-001,P0,实验以可检验的问题组织，用户可选提示、骨架或完整示例，并亲自操作。,WP07,AT-EX-001,D06,部分实现,examples/B01.ipynb,test_experiment,合成示例有预测和操作，缺多档提示
+REQ-EX-002,P0,在网页直接编写或导入整份 Jupyter Notebook，也可登记整套本地 Python、C、C++、MATLAB 工程。,WP07,AT-EX-002,D03,部分实现,web/editor.js,roundtrip,读写整本和浏览器运行，尚缺更多第三方Notebook测试
+REQ-EX-003,P0,实验档案按运行版本保留代码依据、参数、图表、观察、结论、失败及待验证项。,WP07,AT-EX-003,D06,部分实现,thoughtflow/knowledge.py,test_experiment,版本和参数已归档，环境依赖重现未验
+REQ-EX-004,P0,笔记内显示实验摘要，独立实验档案与多个知识点双向关联。,WP07,AT-EX-004,D06,部分实现,web/app.js,test_experiment,记录关联一个单元和知识点，缺多点关联与本地项目
+REQ-EX-005,P1,可选连接本人配置的本机 Jupyter 内核。只有本人在已核对的环境显式运行，才允许提交选定代码。,WP07,AT-EX-005,D06,未实现,,,未连接本机Jupyter、C++或MATLAB
+REQ-AI-001,P0,本机 MCP 提供策略查询、提交、检索、读取与续接。OpenCode Agent 与 Skill 通过同一权限边界。,WP03,AT-AI-001,D07,部分实现,thoughtflow/bridge.py,test_stdio,已连SDK的stdio客户端，需再验真实客户端
+REQ-AI-002,P0,可配 OpenAI 兼容端点、密钥引用和 deepseek4.1-flash、Qwen4-35B-A3B 两个模型标识。,WP03,AT-AI-002,D05,部分实现,thoughtflow/assistant.py,test_compatible,模拟端点覆盖两模型名，未测试真实模型
+REQ-AI-003,P0,采集、归档、跨 AI 读取、外发、长期记忆分别授权，支持撤回。,WP03,AT-AI-003,D07,部分实现,thoughtflow/bridge.py,test_grants,逐项授权与撤权，外发权限未按领域细分
+REQ-AI-004,P0,网页提供轻量对话侧栏，可独立提问、选段追问和辅助检查。外部 AI 也能经授权提交和续接。,WP05,AT-AI-004,D02,部分实现,thoughtflow/app.py,test_compatible,支持单问和核对选段，未接自动多轮上下文
+REQ-AI-005,P0,跨 AI 续接授权阶段、结论、未决问题与学习边界，明确临时判断。,WP06,AT-AI-005,D07,部分实现,thoughtflow/bridge.py,test_grants,仅可读授权对象，缺上下文预览和预算调节
+REQ-AI-006,P0,收录方式、自动化等级、介入方式分别配置。L3 为推荐，L4 按领域另授。,WP03,AT-AI-006,D05,部分实现,thoughtflow/assistant.py,test_stale_job,L0到L3为全库简化版，缺独立干预设置
+REQ-AI-007,P0,本机按事件合并分析，仅处理变化及必要关联。支持手动、延迟、周期、暂停、取消、恢复。,WP03,AT-AI-007,D05,部分实现,thoughtflow/assistant.py,test_stale_job,有任务合并取消和过期保护，缺周期合并
+REQ-AI-008,P0,F 按证据选择提示、回顾、提问、实验、获准调研或保持安静。每次最多一项主建议。,WP06,AT-AI-008,D06,部分实现,thoughtflow/knowledge.py,test_b01,规则优先选择，未覆盖全部指导动作
+REQ-AI-009,P0,区分跳过、暂不深入、驳回关系、暂停目标与撤权。保留用户对学习节奏的控制。,WP06,AT-AI-009,D06,部分实现,thoughtflow/knowledge.py,test_graph,暂缓拒绝暂停撤权可用，缺独立跳过周期
+REQ-AI-010,P1,在本人单独授权的领域检索公开文献或实现，只提交出处和比较草稿。,WP08,AT-AI-010,D05,未实现,,,L4外部调研关闭且未实现
+REQ-AI-011,P0,在最近整理查看触发原因、输入版本、任务状态、结果与待确认内容。支持失败重试和版本复核。,WP03,AT-AI-011,D05,部分实现,web/app.js,test_stale_job,显示近期任务状态，缺完整任务历史审计
+REQ-AI-012,P0,区分自动归档、AI 增量、本人结论、正式关系和跨 AI 记忆。任何一级均不可代替本人裁决。,WP04,AT-AI-012,D08,部分实现,thoughtflow/revisions.py,test_amend,有作者层次与卡片沿革，分析撤回传播待补
+REQ-DC-001,P0,登记只读资料根目录，原件原位。分类、增量导入、失联重连与去重可见。,WP09,AT-DC-001,D09,部分实现,thoughtflow/ingest.py,test_original,支持原路径登记，目录监听与批量扫描待补
+REQ-DC-002,P1,覆盖 PDF、Word、PPT、Excel、Markdown、TXT、代码、图片与扫描件，显示提取能力和失败原因。,WP09,AT-DC-002,D09,部分实现,thoughtflow/ingest.py,test_office,现代Office与文本有测试，扫描PDF与中文OCR待验
+REQ-DC-003,P0,全文、概念扩展、混合检索支持主题、项目、模块及标签筛选。,WP09,AT-DC-003,D09,部分实现,thoughtflow/knowledge.py,test_original,本地全文和标签可用，组合过滤与概念扩展待补
+REQ-DC-004,P1,独立配置向量语义检索。不可用时明确降级并保留可用查询。,WP09,AT-DC-004,D09,未实现,,,尚无独立向量检索服务
+REQ-DC-005,P1,文档详情提供进度、摘要、知识提取、逐条来源与后续行动。,WP09,AT-DC-005,D08,部分实现,web/app.js,test_evidence,支持摘要、原文位置和引用，未实现阅读进度
+REQ-RS-001,P1,研究主题汇集问题、资料、笔记、待办与后续行动，基于所选资料生成提纲和比较。,WP08,AT-RS-001,D02,部分实现,web/app.js,test_b01,已有标签归集与讨论对照，待做正式研究提纲与待办
+REQ-PS-001,P1,管理与个人决策分开保存当时情境、本人想法、备选、他人意见、AI 假设和后来复盘。,WP08,AT-PS-001,D02,未实现,,,可写通用笔记，未实现管理决策专用结构
+REQ-PS-002,P0,长期记忆分清本人确认、阶段事实、推测、时间、适用范围与失效。,WP06,AT-PS-002,D07,部分实现,thoughtflow/bridge.py,test_grants,单版本授权可用，长期个人事实审阅与失效机制待补
+REQ-OP-001,P0,Windows 原生单用户部署，本机功能无 GPT 账号依赖。个人与公司为两套独立安装。,WP01,AT-OP-001,D01,部分实现,thoughtflow/server.py,test_http,本机服务和Windows脚本可用，仍需Windows真机验证
+REQ-OP-002,P0,代码、原件、个人资产、可重建索引及密钥分离。用户自行使用 Git。,WP02,AT-OP-002,D01,部分实现,thoughtflow/store.py,test_portable,已验证只拷贝正本重建，尚无正式迁移工具
+REQ-OP-003,P0,保留 V5 原库，先试迁移、报告差异、验证，再独立切换，可回到旧版。,WP10,AT-OP-003,D01,未实现,,,保留V5，未实施旧库读取及试迁移
+REQ-OP-004,P0,"规模目标 50,000+ 文档。查询、图谱和后台任务有明确预算及降级。",WP11,AT-OP-004,D09,部分实现,scripts/scale.py,scale,仅做50001条短文本验证，真实混合语料和全图未验
+REQ-OP-005,P0,损坏、冲突、写入中断和模型不可用可被发现并恢复。,WP02,AT-OP-005,D01,部分实现,thoughtflow/store.py,test_interrupted_replay,覆盖冲突、损坏与清单落盘后中断，未实测掉电

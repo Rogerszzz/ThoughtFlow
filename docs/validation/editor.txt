@@ -1,0 +1,12 @@
+✔ long_markdown (7.252922ms)
+✔ roundtrip (10.222174ms)
+✔ renderers (9.719027ms)
+✔ kernel_assets (1.299746ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 245.278368
