@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.sqlite*
+*.db
+*.log
+.vscode/
+.idea/
+/vault/
+/runtime/
+/private/
+*.key
+*.token
+*.zip
+!web/kernel/python_stdlib.zip
+.DS_Store

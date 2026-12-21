@@ -1,0 +1,8 @@
+{
+  "note":{"title":"时间缩放与速度连续","tags":["轨迹规划","示例"],"question":"接缝两侧速度相等，就说明速度保持原值吗？","body":"## 我想弄清的问题\n\n在四阶十五段式轨迹中，把每一段的时长拉长，哪些量仍然不变？\n\n## 从图像理解\n\n横轴变长，相同位移分配到更多时间内。固定归一化位移曲线时，位移曲线的斜率随之减小。时间缩放会影响非零速度。\n\n$$\nu=(t-t_i)/T_i,\\qquad v_i(t)=p_i'(u)/T_i\n$$\n\n## 还没做的对照\n\n原接缝两侧均为 6 mm/s。先让两段时长同时乘 2，再只把右侧倍率改成 3。速度连续和保持原值需要分别判断。\n\n先写下预测，再在这里插入可执行代码，或打开配套实验。"},
+  "concepts":["时间缩放","速度连续"],
+  "stages":[
+    {"conversation_key":"demo-motion","segment_key":"s01","title":"第一次讨论 · 固定归一化位移曲线","claims":[{"speaker":"assistant","statement":"时长放大两倍，对应点的物理速度变成原来的一半。","condition":"位移尺度和归一化曲线不变，时长为正。","basis":"链式法则给出 v=p′(u)/T。","refs":["合成对话 1 · 回答 2"]}],"topic_hints":["轨迹规划","示例"]},
+    {"conversation_key":"demo-motion","segment_key":"s02","title":"第二次讨论 · 固定物理初速","claims":[{"speaker":"assistant","statement":"固定初速时，必须让归一化起点斜率随时长变化。","condition":"给定非零物理初速度。","basis":"p′(0)=Tv₀ 。这是必要条件。","refs":["合成对话 2 · 回答 1"]}],"topic_hints":["轨迹规划","示例"]}
+  ]
+}
