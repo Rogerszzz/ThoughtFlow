@@ -2,6 +2,8 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
 import json
+import contextlib
+import os
 import mimetypes
 from pathlib import Path
 import secrets
@@ -104,9 +106,29 @@ def make_server(store,port):
     return httpd
 
 
+@contextlib.contextmanager
+def owner(store):
+    # Allow independent CLI/MCP writers, but only one scheduler per data root.
+    with (store.runtime/'scheduler.lock').open('a+b') as f:
+        if not f.tell():
+            f.write(b'0')
+            f.flush()
+        f.seek(0)
+        try:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError as ex:
+            raise Error('此数据目录已有工作台在运行或无法获取锁') from ex
+        yield
+
+
 def serve(store,port,launch):
     stop=threading.Event()
-    with make_server(store,port) as srv:
+    with owner(store), make_server(store,port) as srv:
         worker=start_worker(store,stop)
         def archive():
             while not stop.wait(4):

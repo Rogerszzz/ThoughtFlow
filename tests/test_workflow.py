@@ -424,3 +424,23 @@ class Evolution(Case):
         next((self.store.vault/'commits').glob('*.json')).unlink()
         self.assertRaises(Error,reopened.verify)
 
+
+    def test_instance(self):
+        from thoughtflow.server import owner
+        with owner(self.store):
+            with self.assertRaises(Error):
+                with owner(self.store):
+                    pass
+            self.note()
+        with owner(self.store):
+            self.assertEqual(1,len(self.do('query',q='速度')))
+
+    def test_local_tags(self):
+        a=self.note(tags=['标签一'])
+        self.do('analyze',id=a['id'],rev=1)
+        self.drain()
+        self.note(id=a['id'],base=1,tags=['标签二'])
+        self.assertEqual(1,len(self.do('query',tag='标签二')))
+        self.assertEqual(0,len(self.do('query',tag='标签一')))
+        self.assertFalse(any(j['status']=='queued' for j in self.do('board')['jobs']))
+

@@ -284,8 +284,8 @@ async function action(key){
  case 'new':return dialog('新建笔记',titleField()+field('我想搞清的问题（可选）',area('question','','',2))+tagField(),async d=>{
   const x=await api('save',{...d,tags:tags(d.tags),body:''});await openDoc(x.id);editor.action('nbEdit')
  },'开始写作')
- case 'stage':return dialog('记录一段讨论',titleField('这次讨论了什么')+field('起始问题',area('question','','',2,'required'))+field('这条结论来自',select('speaker',[['assistant','AI 回答'],['user','我的观点'],['source','参考资料'],['unknown','尚待核对']]))+
- field('阶段结论',area('statement','','',3))+field('成立条件',input('condition'))+field('推理依据或反例',area('basis','','',2))+field('来源定位',input('where','文章页码、对话名称或轮次'))+field('下次要问',input('next'))+tagField(),async d=>{
+ case 'stage':return dialog('记录一段讨论',titleField('这次讨论了什么',dialogue.at(-1)?.[0]?.slice(0,80)||'')+field('起始问题',area('question','',dialogue.at(-1)?.[0]||'',2,'required'))+field('这条结论来自',select('speaker',[['assistant','AI 回答'],['user','我的观点'],['source','参考资料'],['unknown','尚待核对']]))+
+ field('阶段结论',area('statement','',dialogue.at(-1)?.[1]?.slice(0,1200)||'',3))+field('成立条件',input('condition'))+field('推理依据或反例',area('basis','','',2))+field('来源定位',input('where','文章页码、对话名称或轮次'))+field('下次要问',input('next'))+tagField(),async d=>{
   const x=await api('stage',{title:d.title,conversation_key:thread,segment_key:uid(),questions:[{text:d.question}],claims:d.statement?[{...d,refs:d.where?[d.where]:[]}]:[],open:d.next?[d.next]:[],topic_hints:tags(d.tags)})
   await openDoc(x.id)
  })

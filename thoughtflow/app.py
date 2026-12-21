@@ -7,7 +7,7 @@ import threading
 import time
 
 from . import VERSION
-from . import assistant as ai, bridge, knowledge as k, ingest
+from . import assistant as ai, bridge, knowledge as k, ingest, revisions
 from .store import Error, check, uid, now, body, cite, dumps
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -72,7 +72,7 @@ def execute(s,action,d):
     if action=='retag':
         a=s.get(d['id'])
         check(a['rev']==d['base'] and a['kind'] in k.SEARCHABLE,'类型或版本有误',409)
-        b=s.revise(a,tags=k.tags(d['tags']))
+        b=s.revise(a,tags=k.tags(d['tags']),**({'reason':'修改标签'} if a['kind']=='card' else {}))
         s.db.execute("UPDATE jobs SET status='superseded' WHERE target=? AND status IN ('queued','retry_wait','running')",(a['id'],))
         return {'rev':b['rev']}
     if action=='stage':
