@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import snapshots
+from deploy_config import Settings
 
 PROJECT = Path(__file__).resolve().parents[1]
 SERVICE = 'thoughtflow.service'
@@ -30,6 +31,7 @@ def write_file(path, raw):
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         new = Path(tmp) / path.name
         new.write_bytes(raw)
+        new.chmod(0o600)
         new.replace(path)
 
 
@@ -125,9 +127,9 @@ def systemctl(*args):
         raise
 
 
-def healthy():
+def healthy(port):
     try:
-        with contextlib.closing(http.client.HTTPConnection('127.0.0.1', PORT, timeout=2)) as client:
+        with contextlib.closing(http.client.HTTPConnection('127.0.0.1', port, timeout=2)) as client:
             client.request('GET', '/health')
             response = client.getresponse()
             return response.status == 200 and json.loads(response.read(1024)) == {'service': 'ThoughtFlow'}
@@ -135,11 +137,18 @@ def healthy():
         return False
 
 
-def start():
-    # Do not count an unrelated process already listening on this port as success.
+def check_port(port):
+    # Do not count a different process already listening on this port as success.
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(('127.0.0.1', PORT))
+        try:
+            probe.bind(('127.0.0.1', port))
+        except OSError as error:
+            raise OSError(f'本机端口 {port} 不可用 · {error}') from error
+
+
+def start(port):
+    check_port(port)
     # An intentional restart should still work after a short burst of failed starts.
     try:
         systemctl('reset-failed', SERVICE)
@@ -149,7 +158,7 @@ def start():
     systemctl('start', SERVICE)
     until = time.monotonic() + 60
     while time.monotonic() < until:
-        if healthy() and systemctl('is-active', SERVICE) == 'active':
+        if healthy(port) and systemctl('is-active', SERVICE) == 'active':
             print('工作台已就绪。新入口见 $XDG_RUNTIME_DIR/thoughtflow-entry', flush=True)
             return
         if systemctl('show', SERVICE, '-p', 'ActiveState', '--value') == 'failed':
@@ -158,18 +167,41 @@ def start():
     raise RuntimeError('服务未通过健康检查，请查看 journalctl --user -u thoughtflow.service')
 
 
+@contextlib.contextmanager
+def operation_lock(path):
+    if path.is_symlink():
+        raise ValueError(f'运维锁不能是符号链接 · {path}')
+    with path.open('a+b') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('另一项运维操作正在执行') from None
+        yield
+
+
 class Installation:
     def __init__(self, home):
         self.home = home
-        self.app = home / 'apps/thoughtflow'
+        self.config = home / '.config/thoughtflow/deploy.conf'
+        self.unit = home / '.config/systemd/user' / SERVICE
+        self.default_template = (PROJECT / 'deploy/ubuntu' / SERVICE).read_bytes()
+        self.legacy = (PROJECT / 'deploy/ubuntu/thoughtflow-0.1.1.service').read_bytes()
+
+    def configure(self, args):
+        self.settings = Settings.load(self.home, self.config, PROJECT, args, PORT)
+        self.app = self.settings.app
         self.releases = self.app / 'releases'
         self.current = self.app / 'current'
         self.previous = self.app / 'previous'
         self.data = self.app / 'data'
-        self.backups = home / 'backups/thoughtflow'
-        self.unit = home / '.config/systemd/user' / SERVICE
-        self.template = (PROJECT / 'deploy/ubuntu' / SERVICE).read_bytes()
-        self.legacy = (PROJECT / 'deploy/ubuntu/thoughtflow-0.1.1.service').read_bytes()
+        self.backups = self.settings.backups
+        self.template = self.settings.service(self.home, self.default_template)
+
+    def save_settings(self, target):
+        if not self.config.exists() or target != self.settings:
+            write_file(self.config, target.encode())
+            self.settings = target
+            self.template = target.service(self.home, self.default_template)
 
     def linked(self, link):
         if not link.is_symlink():
@@ -183,21 +215,12 @@ class Installation:
         return target
 
     def data_root(self, first=False):
-        old = self.home / 'ThoughtFlowData'
-        new = self.home / 'data/thoughtflow'
+        path = self.settings.root
         if self.data.is_symlink():
-            path = self.data.resolve(strict=True)
-            if path not in (old, new):
-                raise ValueError('数据链接指向非托管路径，请核实配置')
-        elif first and not self.data.exists():
-            used = [p for p in (old, new) if p.is_symlink() or (p.exists() and any(p.iterdir()))]
-            if len(used) > 1:
-                raise ValueError('发现两处非空数据目录，请先确认保留哪一库')
-            path = used[0] if used else new
-        else:
+            if self.data.resolve(strict=True) != path:
+                raise ValueError('数据链接与部署配置不一致，停止操作')
+        elif not first or self.data.exists():
             raise ValueError('数据链接缺失或已被更换，停止操作')
-        if path.resolve() != path:
-            raise ValueError('数据路径含符号链接，请先核实实际位置')
         if not first or (path.exists() and any(path.iterdir())):
             snapshots.metadata(path)
         return path
@@ -231,18 +254,21 @@ class Installation:
     def prune(self):
         keep = {self.linked(self.current), self.linked(self.previous)} - {None}
         for path in sorted(self.managed(), key=lambda p: (p / MARKER).stat().st_mtime_ns, reverse=True):
-            if len(keep) < 3:
+            if len(keep) < self.settings.keep:
                 keep.add(path)
             elif path not in keep:
                 print('清理旧程序', path.name)
                 shutil.rmtree(path)
 
-    def activate(self, candidate, first):
+    def activate(self, candidate, first, target):
         old = self.linked(self.current)
         previous = self.linked(self.previous)
         root = self.data_root(first)
         active, original = self.check_service(first)
-        if old == candidate and active and healthy():
+        old_port = PORT if original == self.legacy else self.settings.port
+        template = target.service(self.home, self.default_template)
+        if old == candidate and original == template and active and healthy(target.port):
+            self.save_settings(target)
             print('当前版本已在运行，未重启')
             return
         if original == self.legacy:
@@ -252,35 +278,37 @@ class Installation:
         if active:
             systemctl('stop', SERVICE)
         had_link = self.data.is_symlink()
+        had_config = self.config.exists()
         switched = False
         try:
             if (root / 'vault/vault.json').is_file():
                 archive = snapshots.save(root, self.backups)
-                with snapshots.verified_copy(candidate, archive, root.parent):
+                with snapshots.verified_copy(candidate, archive, root):
                     pass
             elif first:
-                root.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
-                    fresh = Path(tmp) / 'data'
-                    subprocess.run([candidate / '.venv/bin/python', '-EsB', '-c',
-                                    'import sys; from thoughtflow.store import Store; Store(sys.argv[1])',
-                                    fresh], cwd=candidate, check=True)
-                    snapshots.metadata(fresh)
-                    fresh.rename(root)
+                # The data directory may be a user-owned folder under a root-owned mount.
+                root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if any(root.iterdir()):
+                    raise ValueError('数据目录非空且缺少库标识，停止安装')
+                subprocess.run([candidate / '.venv/bin/python', '-EsB', '-c',
+                                'import sys; from thoughtflow.store import Store; Store(sys.argv[1])',
+                                root], cwd=candidate, check=True)
+                snapshots.metadata(root)
             else:
                 raise ValueError('正式库标识缺失，已停止切换')
             if not had_link:
                 point(self.data, root)
             point(self.current, candidate)
             switched = True
-            if original != self.template:
-                write_file(self.unit, self.template)
+            if original != template:
+                write_file(self.unit, template)
                 systemctl('daemon-reload')
-            start()
-            if first:
-                systemctl('enable', SERVICE)
+            start(target.port)
             if old and old != candidate:
                 point(self.previous, old)
+            self.save_settings(target)
+            if first:
+                systemctl('enable', SERVICE)
         except BaseException:
             print('发布失败，正在恢复切换前的配置', file=sys.stderr)
             if switched:
@@ -295,10 +323,13 @@ class Installation:
                 systemctl('daemon-reload')
             if not had_link:
                 point(self.data, None)
+            if not had_config:
+                self.config.unlink(missing_ok=True)
             if active:
-                start()
+                start(old_port)
             raise
-        print('正在使用', candidate.name, '· 数据目录', root)
+        print('正在使用', candidate.name, '· 数据目录', root, '· 端口', target.port)
+        print('部署配置', self.config)
         try:
             self.prune()
         except (OSError, ValueError) as error:
@@ -313,7 +344,7 @@ class Installation:
             snapshots.save(root, self.backups)
         finally:
             if active:
-                start()
+                start(self.settings.port)
 
     def restore(self, release, archive, target, apply):
         root = self.data_root() if apply else None
@@ -321,10 +352,11 @@ class Installation:
             target = target.absolute()
             if target.exists() or target.is_symlink():
                 raise ValueError('恢复目标已存在，请指定新目录')
-            for path in (self.app, PROJECT, self.home / 'ThoughtFlowData', self.home / 'data/thoughtflow'):
+            for path in (self.app, self.settings.root, self.config.parent, self.backups, PROJECT,
+                         self.home / 'ThoughtFlowData', self.home / 'data/thoughtflow'):
                 if target.resolve().is_relative_to(path):
                     raise ValueError('演练目录必须独立于工程、发布目录和正式库')
-        parent = root.parent if apply else target.parent if target else self.app
+        parent = root if apply else (target.parent if target else self.app)
         with snapshots.verified_copy(release, archive, parent) as stage:
             if target is not None:
                 stage.rename(target)
@@ -338,66 +370,89 @@ class Installation:
 
     def replace_data(self, root, stage):
         active, _ = self.check_service()
-        saved = root.with_name(root.name + '.before-' + snapshots.stamp())
+        stamp = snapshots.stamp()
+        if root.is_mount() or not os.access(root.parent, os.W_OK | os.X_OK):
+            saved = root / ('.before-' + stamp)
+        else:
+            saved = root.with_name(root.name + '.before-' + stamp)
+        saved.mkdir(mode=0o700)
         if active:
             systemctl('stop', SERVICE)
-        moved = installed = False
         try:
-            with snapshots.offline(root):
-                root.rename(saved)
-                moved = True
-                stage.rename(root)
-                installed = True
-            if active:
-                start()
-        except BaseException:
-            if installed:
+            # Rotate only the two managed subdirectories. The root may be a mount point.
+            with contextlib.ExitStack() as undo:
+                with snapshots.offline(root):
+                    for name in ('vault', 'runtime'):
+                        (root / name).rename(saved / name)
+                        undo.callback((saved / name).rename, root / name)
+                        (stage / name).rename(root / name)
+                        undo.callback((root / name).rename, stage / name)
                 if active:
-                    systemctl('stop', SERVICE)
-                root.rename(stage)
-            if moved:
-                saved.rename(root)
+                    undo.callback(systemctl, 'stop', SERVICE)
+                    start(self.settings.port)
+                undo.pop_all()
+        except BaseException:
+            with contextlib.suppress(OSError):
+                saved.rmdir()
             if active:
-                start()
+                start(self.settings.port)
             raise
         print('恢复完成，原数据保留于', saved)
 
     def run(self, args):
-        if any(folder.resolve().is_relative_to(PROJECT)
-               for folder in (self.app, self.backups, self.home / 'ThoughtFlowData', self.home / 'data/thoughtflow')):
-            raise ValueError('请将 Git 仓库与发布、数据和备份目录分开')
-        if self.releases.resolve() != self.releases or self.backups.resolve() != self.backups:
-            raise ValueError('版本或备份路径含符号链接，停止操作')
-        self.releases.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (self.app / '.operation.lock').open('a+b') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ValueError('另一项运维操作正在执行') from None
-            self.dispatch(args)
+        self.config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The home-scoped lock also serializes installations choosing different roots.
+        with operation_lock(self.config.parent / '.operation.lock'):
+            self.configure(args)
+            if self.releases.is_symlink():
+                raise ValueError('版本目录不能是符号链接')
+            if args.command == 'install':
+                self.data_root(first=True)
+                active, original = self.check_service(first=True)
+                if not active or (original == self.legacy and self.settings.port != PORT):
+                    check_port(self.settings.port)
+                self.releases.mkdir(mode=0o700, parents=True, exist_ok=True)
+                self.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if not os.access(self.backups, os.W_OK | os.X_OK):
+                    raise ValueError(f'备份目录不可写 · {self.backups}')
+            elif not self.releases.is_dir():
+                if args.command == 'status' and not self.config.exists():
+                    print('当前版本 未安装')
+                    return
+                raise ValueError('未找到发布目录，请检查部署配置与挂载或先执行 install.sh')
+            with operation_lock(self.app / '.operation.lock'):
+                self.dispatch(args)
 
     def dispatch(self, args):
         current = self.linked(self.current)
         if args.command == 'status':
+            print('部署配置', self.config if self.config.exists() else '兼容旧版默认配置')
+            print('安装目录', self.app)
+            print('备份目录', self.backups)
+            print('监听地址', f'127.0.0.1:{self.settings.port}')
+            print('保留程序版本数', self.settings.keep)
             print('当前版本', current or '未安装')
             print('上个版本', self.linked(self.previous) or '无')
             if current:
                 print('数据目录', self.data_root())
                 for path in sorted(self.managed()):
                     print(path.name, release_info(path)['commit'])
-                print('服务', '正常' if self.check_service()[0] and healthy() else '未就绪')
+                print('服务', '正常' if self.check_service()[0] and healthy(self.settings.port) else '未就绪')
             return
         if args.command == 'install':
             if current:
                 raise ValueError('已安装，请改用 deploy.sh 发布新版本')
-            self.data_root(first=True)
-            self.check_service(first=True)
         elif current is None:
             raise ValueError('请先执行 install.sh')
         if args.command in ('install', 'deploy'):
+            target = self.settings
+            if args.command == 'deploy' and args.port is not None:
+                target = self.settings.with_port(args.port)
+            if target.port != self.settings.port:
+                check_port(target.port)
             optional = args.with_optional or (current is not None and release_info(current)['optional'])
             candidate = prepare(self.releases, args.ref, optional)
-            self.activate(candidate, first=current is None)
+            self.activate(candidate, first=current is None, target=target)
         elif args.command == 'rollback':
             if args.version:
                 if not RELEASE.fullmatch(args.version):
@@ -409,7 +464,7 @@ class Installation:
                 if not candidate:
                     raise ValueError('没有可回滚的上一版本')
             preflight(candidate)
-            self.activate(candidate, first=False)
+            self.activate(candidate, first=False, target=self.settings)
         elif args.command == 'backup':
             self.backup()
         elif args.command == 'restore':
@@ -423,6 +478,14 @@ def cli(argv):
         sub = commands.add_parser(name)
         sub.add_argument('ref', nargs='?', default='HEAD', help='本地 Git 标签或提交，默认 HEAD')
         sub.add_argument('--with-optional', action='store_true', help='同时安装 MCP 和 PDF 扩展')
+        if name == 'install':
+            sub.add_argument('--install-dir', default=argparse.SUPPRESS, help='程序目录，默认 ~/apps/thoughtflow')
+            sub.add_argument('--data-dir', help='知识库目录，默认 ~/data/thoughtflow 或已存在的旧库')
+            sub.add_argument('--backup-dir', default=argparse.SUPPRESS, help='备份目录，默认 ~/backups/thoughtflow')
+            sub.add_argument('--port', type=int, default=PORT, help='本机监听端口，默认 17838')
+            sub.add_argument('--keep-releases', type=int, default=3, help='保留程序版本数，至少 2，默认 3')
+        else:
+            sub.add_argument('--port', type=int, help='切换端口，健康检查通过后保存，省略时沿用现有端口')
     commands.add_parser('rollback').add_argument('version', nargs='?', help='默认切回上个版本')
     commands.add_parser('backup')
     commands.add_parser('status')

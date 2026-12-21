@@ -2,7 +2,38 @@
 
 适用于 0.1.2，按 Ubuntu 24.04 LTS、普通 SSH 用户和 2 核 2 GB 规划。首次安装命令见 [README](../README.md)。Windows 仍可独立运行。服务器和电脑各自保存一套数据，上传资料前先确认内容允许离开原设备。
 
+## 首次安装选项
+
+在源码仓库中运行 `./scripts/install.sh --help`。实际运行时可指定本地 Git 提交或标签，省略则发布 HEAD。所有选项都可单独使用。以下命令适合已为普通用户准备好三个独立可写目录的服务器。
+
+```bash
+./scripts/install.sh HEAD \
+  --install-dir /opt/thoughtflow \
+  --data-dir /data/thoughtflow \
+  --backup-dir /backup/thoughtflow \
+  --port 18080 \
+  --keep-releases 3
+```
+
+| 安装选项 | 首次安装的默认值 | 保存的字段 |
+|---|---|---|
+| `--install-dir` | `~/apps/thoughtflow`，包含程序版本、当前与上版链接、数据链接及运维锁 | `INSTALL_DIR` |
+| `--data-dir` | 新库用 `~/data/thoughtflow`，已有 0.1.1 库沿用 `~/ThoughtFlowData` | `DATA_DIR` |
+| `--backup-dir` | `~/backups/thoughtflow` | `BACKUP_DIR` |
+| `--port` | 17838，端口范围 1 到 65535，选择普通用户可绑定的空闲端口 | `PORT` |
+| `--keep-releases` | 3，最少 2 个，以保留当前和上一个程序版本 | `KEEP_RELEASES` |
+
+使用普通用户有权限写入的绝对路径或 `~/` 开头的路径。目录允许中文和空格，传参时用双引号包住路径。安装目录写入用户服务配置，不接受双引号、反斜线、美元符号和百分号。程序、正式库、备份、服务配置、Git 源码应各自独立，不要相互嵌套或使用符号链接。数据盘宜使用独立子目录。管理员可以提前创建这些目录并仅授权部署用户，无需以 root 运行安装脚本。
+
+成功后，`~/.config/thoughtflow/deploy.conf` 以 UTF-8 逐行保存五个字段及其值，权限为 600。脚本把它当数据读取，不执行 Shell 命令。请用 `./scripts/status.sh` 查看实际配置。程序每次发布仍以 Git 提交为准。配置文件、原始资料和模型密钥需要另行保管。
+
+**已经安装时**，从本次更新前的 0.1.2 升级可直接运行 `./scripts/deploy.sh HEAD`。脚本会识别已有默认安装和数据链接，成功后补写配置。后续不用重复指定路径。再次运行安装命令不会搬迁现有目录。需要迁移已有数据时，先完成 [备份与恢复演练](UPGRADE.md)，单独规划切换，避免手动改写路径和服务文件造成配置不一致。
+
+**更改端口时**，在源码目录执行 `./scripts/deploy.sh HEAD --port 18080`。若只想变更端口，先用 `./scripts/status.sh` 查到当前发布提交，把 HEAD 换成该 SHA。新端口已占用时脚本会在停服前退出。新服务通过健康检查后保存新端口，切换失败会尝试恢复原端口及服务。随后需重新建立对应的 SSH 隧道并获取新入口。
+
 ## 程序、数据和配置的位置
+
+下表为默认位置。自选安装目录后，将下文的 `~/apps/thoughtflow` 替换为实际安装目录。独立设置的数据和备份路径、监听端口也以 `./scripts/status.sh` 为准。
 
 | 路径 | 用途 |
 |---|---|
@@ -12,6 +43,7 @@
 | `~/apps/thoughtflow/data` | 指向实际数据根目录。跨版本共用，命令行和 MCP 都使用这个入口 |
 | `~/data/thoughtflow/{vault,runtime}` | 新装时的正本和运行数据。接管旧库时继续使用 `~/ThoughtFlowData` |
 | `~/.config/systemd/user/thoughtflow.service` | 用户级 [服务模板](../deploy/ubuntu/thoughtflow.service)，由安装脚本管理 |
+| `~/.config/thoughtflow/deploy.conf` | 首次安装或兼容旧版升级后保存的目录、端口和保留数量 |
 | `~/.config/thoughtflow/model.env` | 用户提供的可选模型配置，更新程序时保留 |
 | `~/backups/thoughtflow/` | 归档、同名校验文件和接管前的旧服务模板，单独管理保留期限 |
 | `$XDG_RUNTIME_DIR/thoughtflow-entry` | 本次启动的单次访问链接，切勿转发或贴入日志 |
@@ -33,7 +65,7 @@ python3 scripts/check_ubuntu.py
 
 - Python 需要 3.12 或更高版本，包含 SQLite FTS5 和 venv。空白库使用标准库即可。使用其他解释器时确认其能执行 `python3 -m venv`。
 - 使用已审阅的提交。脚本默认选本地 `HEAD`，也支持本地标签和提交 SHA。它不会自动拉取代码。未提交和未跟踪的文件不会打进发布包。部署脚本自身从工作目录执行，执行前也要核对本地改动。
-- 保持 17838 端口空闲。已在运行的标准 ThoughtFlow 用户服务会由脚本管理。其他前台进程、MCP 客户端和导入任务应先退出。先在网页保存并结束需要收录的讨论。
+- 保持所选服务端口空闲，默认 17838。已在运行的标准 ThoughtFlow 用户服务会由脚本管理。其他前台进程、MCP 客户端和导入任务应先退出。先在网页保存并结束需要收录的讨论。
 - 程序使用本地文件系统、进程锁和同目录重命名。脚本会检查发布、备份和实际数据路径，遇到意外的符号链接会停下。请给新程序、归档、一个解压副本和索引重建留出空间。
 
 ### 已有 0.1.1 的用户
@@ -42,7 +74,7 @@ python3 scripts/check_ubuntu.py
 
 安装脚本识别[旧模板](../deploy/ubuntu/thoughtflow-0.1.1.service)，将其保存在备份目录。已存在的库会先停服备份并在副本上完整重放。新服务启用成功后检查 `./scripts/status.sh` 的数据路径，登录并抽查旧笔记和引用。若安装过程中启动失败，脚本尝试还原旧模板和原服务状态。
 
-两处默认数据目录同时非空、旧模板找不到原库或检测到自定义服务时，脚本拒绝自动接管。先看 `systemctl --user cat thoughtflow.service` 和各自的 `vault/vault.json`，确认原库和配置，保留独立备份。自定 `--root`、只剩 `vault` 的迁移副本或缺失控制数据库需要按 [存储说明](STORAGE.md) 单独处理。切勿将两套历史直接合并。
+若未指定数据路径且两处默认数据目录都非空，脚本会暂停自动选择。原有 0.1.1 服务只允许接管原目录。旧模板找不到原库或检测到自定义服务时，脚本会停止。先看 `systemctl --user cat thoughtflow.service` 和各自的 `vault/vault.json`，确认原库和配置，保留独立备份。自定 `--root`、只剩 `vault` 的迁移副本或缺失控制数据库需要按 [存储说明](STORAGE.md) 单独处理。切勿将两套历史直接合并。
 
 ### 离线或服务器无法访问 GitHub
 
@@ -66,7 +98,9 @@ cd "$HOME/workspace/ThoughtFlow"
 
 ## 连接与日常控制
 
-在 Windows PowerShell 执行下列命令并保持窗口打开。平板 SSH 客户端设置相同的本地监听地址、远端目标地址和端口。远端 SSH 服务需要允许本地转发。
+发布包同时包含 `web/` 下的前端资源和 `thoughtflow/` 下的后端程序。[HTTP 服务](../thoughtflow/server.py) 在同一地址提供网页、JavaScript、样式、浏览器计算内核和 `/v2/` 接口。网页在浏览器运行，界面和 API 一起升级或回滚。部署脚本不会安装或改动已有的 Nginx。
+
+在 Windows PowerShell 执行下列命令并保持窗口打开。若选择了 18080，请将下文所有 17838 替换为 18080。平板 SSH 客户端设置相同的本地监听地址、远端目标地址和端口。远端 SSH 服务需要允许本地转发。
 
 ```powershell
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:17838:127.0.0.1:17838 ubuntu@your-server
@@ -95,7 +129,7 @@ cd "$HOME/apps/thoughtflow/current"
 ```
 
 - 首次安装用 `./scripts/install.sh HEAD --with-optional`。以后可在源码仓库运行 `./scripts/deploy.sh HEAD --with-optional` 新增可选依赖。此模式会按版本中的 `requirements-optional.txt` 安装 MCP 和 PDF 包，需可用软件源或配置好离线 wheel。后续升级沿用当前版本的扩展选择。中文图片 OCR 需另装 Tesseract 和相应语言包。
-- [MCP 客户端](MCP.md) 使用 stdio。程序路径填写当前用户主目录下 `apps/thoughtflow/current/.venv/bin/python` 的绝对路径，工作目录填 `apps/thoughtflow/current` 的绝对路径，参数依次为 `-m`、`thoughtflow`、`--root`、数据链接绝对路径、`mcp`。客户端令牌由单独的进程环境传入。每次切换版本或恢复后重新启动客户端。
+- [MCP 客户端](MCP.md) 使用 stdio。程序路径填写安装目录下 `current/.venv/bin/python` 的绝对路径，工作目录填安装目录下 `current` 的绝对路径，参数依次为 `-m`、`thoughtflow`、`--root`、数据链接绝对路径、`mcp`。客户端令牌由单独的进程环境传入。每次切换版本或恢复后重新启动客户端。
 - 模型可选。运行 `install -d -m 700 "$HOME/.config/thoughtflow"`，用编辑器创建 `model.env` 并设为 600 权限。每行一个变量，按需配置 `THOUGHTFLOW_BASE_URL` 与 `THOUGHTFLOW_API_KEY`。远端调用需要 HTTPS 和 `THOUGHTFLOW_ALLOW_REMOTE=1`。回环地址指向服务器本机。阅读 [权限边界](MCP.md) 后再启用，重启服务使配置生效。
 
 ## 常见问题
@@ -108,4 +142,4 @@ cd "$HOME/apps/thoughtflow/current"
 | 401 或 403 | 核实是否使用原地址和未使用过的入口，必要时保存后重启 |
 | 需要隔离示例 | 在源码目录用 `python3 -m thoughtflow --root "$HOME/ThoughtFlowExample" demo` 初始化一次空示例库，再执行 `python3 -m thoughtflow --root "$HOME/ThoughtFlowExample" serve --no-browser --port 17839`，另开相同端口的 SSH 隧道 |
 
-相关操作依据见 [OpenSSH 本地转发](https://man.openbsd.org/ssh.1)、[Ubuntu 用户后台服务](https://manpages.ubuntu.com/manpages/noble/man1/loginctl.1.html) 和 [systemd 服务输出](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)。实现和实测范围见 [D11](../DECISIONS.md) 与 [V08](VERIFICATION.md)。
+相关操作依据见 [OpenSSH 本地转发](https://man.openbsd.org/ssh.1)、[Ubuntu 用户后台服务](https://manpages.ubuntu.com/manpages/noble/man1/loginctl.1.html) 和 [systemd 服务输出](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)。实现和实测范围见 [D11、D12](../DECISIONS.md) 与 [V08、V09](VERIFICATION.md)。
