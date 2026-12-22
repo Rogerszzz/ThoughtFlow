@@ -1,6 +1,8 @@
 # Ubuntu 单用户部署与访问
 
-适用于 0.1.2，按 Ubuntu 24.04 LTS、普通 SSH 用户和 2 核 2 GB 规划。首次安装命令见 [README](../README.md)。Windows 仍可独立运行。服务器和电脑各自保存一套数据，上传资料前先确认内容允许离开原设备。
+适用于 0.1.3，按 Ubuntu 24.04 LTS、普通 SSH 用户和 2 核 2 GB 规划。首次安装命令见 [README](../README.md)。Windows 仍可独立运行。服务器和电脑各自保存一套数据，上传资料前先确认内容允许离开原设备。
+
+**工作台不验证网页访问者的身份。** 升级前请检查云安全组、代理和端口转发，确保只有你能连接工作台。能连接的人可以读写资料、管理客户端授权、调用已配置的模型。即使应用只监听回环地址，公开的反向代理也会扩大访问范围。本机上的其他用户和进程同样可能访问。
 
 ## 首次安装选项
 
@@ -27,9 +29,9 @@
 
 成功后，`~/.config/thoughtflow/deploy.conf` 以 UTF-8 逐行保存五个字段及其值，权限为 600。脚本把它当数据读取，不执行 Shell 命令。请用 `./scripts/status.sh` 查看实际配置。程序每次发布仍以 Git 提交为准。配置文件、原始资料和模型密钥需要另行保管。
 
-**已经安装时**，从本次更新前的 0.1.2 升级可直接运行 `./scripts/deploy.sh HEAD`。脚本会识别已有默认安装和数据链接，成功后补写配置。后续不用重复指定路径。再次运行安装命令不会搬迁现有目录。需要迁移已有数据时，先完成 [备份与恢复演练](UPGRADE.md)，单独规划切换，避免手动改写路径和服务文件造成配置不一致。
+**已经安装时**，从 0.1.2 升级可直接运行 `./scripts/deploy.sh HEAD`。脚本沿用已配置的目录和端口。没有配置文件的旧版默认安装会在成功后补写配置。后续不用重复指定路径。再次运行安装命令不会搬迁现有目录。需要迁移已有数据时，先完成 [备份与恢复演练](UPGRADE.md)，单独规划切换，避免手动改写路径和服务文件造成配置不一致。
 
-**更改端口时**，在源码目录执行 `./scripts/deploy.sh HEAD --port 18080`。若只想变更端口，先用 `./scripts/status.sh` 查到当前发布提交，把 HEAD 换成该 SHA。新端口已占用时脚本会在停服前退出。新服务通过健康检查后保存新端口，切换失败会尝试恢复原端口及服务。随后需重新建立对应的 SSH 隧道并获取新入口。
+**更改端口时**，在源码目录执行 `./scripts/deploy.sh HEAD --port 18080`。若只想变更端口，先用 `./scripts/status.sh` 查到当前发布提交，把 HEAD 换成该 SHA。新端口已占用时脚本会在停服前退出。新服务通过健康检查后保存新端口，切换失败会尝试恢复原端口及服务。随后重新建立对应的 SSH 隧道，用新端口打开首页。
 
 ## 程序、数据和配置的位置
 
@@ -46,7 +48,7 @@
 | `~/.config/thoughtflow/deploy.conf` | 首次安装或兼容旧版升级后保存的目录、端口和保留数量 |
 | `~/.config/thoughtflow/model.env` | 用户提供的可选模型配置，更新程序时保留 |
 | `~/backups/thoughtflow/` | 归档、同名校验文件和接管前的旧服务模板，单独管理保留期限 |
-| `$XDG_RUNTIME_DIR/thoughtflow-entry` | 本次启动的单次访问链接，切勿转发或贴入日志 |
+| `$XDG_RUNTIME_DIR/thoughtflow-entry` | 用户服务启动输出。0.1.3 最后一行是固定首页地址，旧版本可能包含一次性链接，请勿转发 |
 
 程序和数据目录应当分开。发布目录由脚本管理，放在里面的手写文件会随旧版本清理。服务器使用 Git 管理的提交，不需要在发布目录运行 Git、手动激活虚拟环境或复制 Windows 的虚拟环境。
 
@@ -72,7 +74,7 @@ python3 scripts/check_ubuntu.py
 
 保留原工程 `~/ThoughtFlow` 与现有数据，另克隆到 `~/workspace/ThoughtFlow`。旧服务第一次接管仍执行 `./scripts/install.sh HEAD`。以前在虚拟环境里装过 MCP 或 PDF 的用户应加 `--with-optional`。旧虚拟环境保持原样。
 
-安装脚本识别[旧模板](../deploy/ubuntu/thoughtflow-0.1.1.service)，将其保存在备份目录。已存在的库会先停服备份并在副本上完整重放。新服务启用成功后检查 `./scripts/status.sh` 的数据路径，登录并抽查旧笔记和引用。若安装过程中启动失败，脚本尝试还原旧模板和原服务状态。
+安装脚本识别[旧模板](../deploy/ubuntu/thoughtflow-0.1.1.service)，将其保存在备份目录。已存在的库会先停服备份并在副本上完整重放。新服务启用成功后检查 `./scripts/status.sh` 的数据路径，打开首页并抽查旧笔记和引用。若安装过程中启动失败，脚本尝试还原旧模板和原服务状态。
 
 若未指定数据路径且两处默认数据目录都非空，脚本会暂停自动选择。原有 0.1.1 服务只允许接管原目录。旧模板找不到原库或检测到自定义服务时，脚本会停止。先看 `systemctl --user cat thoughtflow.service` 和各自的 `vault/vault.json`，确认原库和配置，保留独立备份。自定 `--root`、只剩 `vault` 的迁移副本或缺失控制数据库需要按 [存储说明](STORAGE.md) 单独处理。切勿将两套历史直接合并。
 
@@ -106,14 +108,12 @@ cd "$HOME/workspace/ThoughtFlow"
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:17838:127.0.0.1:17838 ubuntu@your-server
 ```
 
-首次安装成功后，在 SSH 窗口执行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`，复制最后一行到本机浏览器。工作台校验 Host 和 Origin，请使用原链接上的 `127.0.0.1:17838`。已有会话可直接回到 `http://127.0.0.1:17838/`。保留原来的 Nginx、Jupyter Server、code-server 和防火墙设置。
+建立隧道后，在本机浏览器打开 `http://127.0.0.1:17838/`。换浏览器、换设备或重启后，隧道可用时直接打开同一地址。旧书签中的 `/start?ticket=…` 已失效，请改存首页。
 
-每次启动只签发一个入口。换设备或原会话过期时，先保存内容，重启后等待健康检查再查看新入口。下例的 curl 仅用于诊断，按需安装。
+网页 API 继续检查 Host、Origin、`X-ThoughtFlow` 请求头和 JSON 类型。这些检查用于拒绝错误来源的请求，无法识别访问者。请使用 `127.0.0.1` 和实际服务端口。排查连通性时，可在服务器执行以下命令，无需重启服务。
 
 ```bash
-systemctl --user restart thoughtflow.service &&
-  curl --noproxy '*' --retry 15 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:17838/health &&
-  cat "$XDG_RUNTIME_DIR/thoughtflow-entry"
+curl --noproxy '*' -fsS http://127.0.0.1:17838/health
 ```
 
 安装脚本启用用户服务。如需注销后继续整理以及开机自动启动用户管理器，可运行 `sudo loginctl enable-linger "$(id -un)"`。该设置作用于这个用户的所有用户服务。暂停服务用 `systemctl --user stop thoughtflow.service`，恢复用 `systemctl --user start thoughtflow.service`。长期停用用 `systemctl --user disable --now thoughtflow.service`，数据与备份继续保留。
@@ -139,7 +139,8 @@ cd "$HOME/apps/thoughtflow/current"
 | 用户总线不可用 | 直接用同一普通用户 SSH 登录，确认 `systemctl --user list-units` 可执行。避免用 sudo 运行部署脚本 |
 | 启动或健康检查失败 | `systemctl --user status thoughtflow.service` 和 `journalctl --user -u thoughtflow.service -n 40 --no-pager`。再检查 17838 占用、数据链接和可用磁盘 |
 | 服务器能打开，电脑不能打开 | 在电脑另一 PowerShell 窗口运行 `curl.exe --noproxy "*" http://127.0.0.1:17838/health`，核对隧道、SSH 转发策略及端口冲突 |
-| 401 或 403 | 核实是否使用原地址和未使用过的入口，必要时保存后重启 |
+| 仍提示需要一次性链接 | 用 `./scripts/status.sh` 确认运行版本已更新到 0.1.3，核实转发目标端口，直接打开根路径 `/` |
+| 403 | 核对实际端口、Host 和 Origin，优先用上面的 SSH 隧道复测。无需获取新链接 |
 | 需要隔离示例 | 在源码目录用 `python3 -m thoughtflow --root "$HOME/ThoughtFlowExample" demo` 初始化一次空示例库，再执行 `python3 -m thoughtflow --root "$HOME/ThoughtFlowExample" serve --no-browser --port 17839`，另开相同端口的 SSH 隧道 |
 
-相关操作依据见 [OpenSSH 本地转发](https://man.openbsd.org/ssh.1)、[Ubuntu 用户后台服务](https://manpages.ubuntu.com/manpages/noble/man1/loginctl.1.html) 和 [systemd 服务输出](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)。实现和实测范围见 [D11、D12](../DECISIONS.md) 与 [V08、V09](VERIFICATION.md)。
+相关操作依据见 [OpenSSH 本地转发](https://man.openbsd.org/ssh.1)、[Ubuntu 用户后台服务](https://manpages.ubuntu.com/manpages/noble/man1/loginctl.1.html) 和 [systemd 服务输出](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)。实现和实测范围见 [D11 至 D13](../DECISIONS.md) 与 [V08 至 V10](VERIFICATION.md)。

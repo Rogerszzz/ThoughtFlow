@@ -1,10 +1,12 @@
 # ThoughtFlow
 
-个人学习与研究工作台 · 0.1.2 单用户开发版 · 2026-12-22
+个人学习与研究工作台 · 0.1.3 单用户开发版 · 2026-12-22
 
 你可以从一段 AI 讨论、一篇手写笔记或一个 Jupyter Notebook 开始。下一次回来时，工作台会提示一个还值得想的问题。你可以回到原文、对照两次讨论的条件、做一次实验，或者暂时把这个分支搁下。结论由本人确认，每次修订可回看依据。
 
 **部署选择**　可以在 Windows 本机使用，也可以在 Ubuntu 上搭建个人工作台。2 核 2 GB 服务器建议只承担笔记存储、SQLite 全文检索和后台整理。Notebook 的 Python 代码在访问网页的电脑或平板上运行，模型按需接外部 API。核心功能无需 GPT 账号、Docker、WSL 或 Node.js。
+
+**升级前请检查访问范围。** 0.1.3 打开首页即可使用，取消了网页的一次性链接和会话验证。任何能访问工作台的人都能读写资料、管理 MCP 客户端和调用已配置的模型。请先关闭对公网开放的转发，远程使用时推荐通过 SSH 隧道访问。MCP 的令牌与逐项读取授权保持独立。
 
 | 场景 | 入口 | 知识库所在位置 |
 |---|---|---|
@@ -16,7 +18,7 @@
 
 ## Ubuntu 单用户部署（2 核 2 GB）
 
-推荐用普通 SSH 用户在 Ubuntu 24.04 LTS 上安装。需要 Python 3.12+、SQLite FTS5、Git 和可用的用户级 systemd。**先保存笔记、结束要收录的讨论，暂停 MCP、命令行登记和其他写入者。** 每次重启都会使旧会话失效并清空未收录的对话。
+推荐用普通 SSH 用户在 Ubuntu 24.04 LTS 上安装。需要 Python 3.12+、SQLite FTS5、Git 和可用的用户级 systemd。**先保存笔记、结束要收录的讨论，暂停 MCP、命令行登记和其他写入者。** 每次重启都会清空未收录的对话。
 
 ### 首次安装或接管 0.1.1
 
@@ -45,7 +47,7 @@ cd "$HOME/workspace/ThoughtFlow"
 
 可用 `--data-dir`、`--backup-dir` 和 `--keep-releases` 另选知识库、备份目录和保留版本数。需要 MCP 或 PDF 时加 `--with-optional`。首次安装成功后，脚本保存设置到 `~/.config/thoughtflow/deploy.conf`。后续命令从这里读取配置。详见 [部署选项与已有安装](docs/DEPLOYMENT.md)。
 
-同一个 Python 服务提供前端网页、Notebook 浏览器资源和后端 API，共用一个回环端口。无需单独构建或发布前端。保持 SSH 连接，运行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`。在电脑浏览器中打开最后一行带 `/start?ticket=` 的完整链接，仅可使用一次。请勿转发。
+同一个 Python 服务提供前端网页、Notebook 浏览器资源和后端 API，共用一个回环端口。无需单独构建或发布前端。保持 SSH 连接，在电脑浏览器打开 `http://127.0.0.1:17838/`。若部署和转发都使用 18080，请打开 `http://127.0.0.1:18080/`。可收藏首页，重启服务后继续用原地址。
 
 ### 日常操作
 
@@ -59,7 +61,6 @@ cd "$HOME/workspace/ThoughtFlow"
 | 回滚程序 | `./scripts/rollback.sh` 切回上一版，保留新增笔记与实验 |
 | 备份数据 | `./scripts/backup.sh` 默认在 `~/backups/thoughtflow/` 生成归档和校验文件，原先运行的服务会重启 |
 | 验证备份 | `./scripts/restore.sh "$archive"` 默认只演练。`archive` 为上一步输出的归档完整路径 |
-| 获取新入口 | 仅在服务重新启动后执行 `cat "$XDG_RUNTIME_DIR/thoughtflow-entry"`。重复读取不会签发新链接 |
 
 程序默认位于 `~/apps/thoughtflow/releases/`，服务始终从安装目录下的 `current` 启动，默认保留三个受管版本。个人库、备份和 `~/.config/thoughtflow/model.env` 独立保存。遇到冲突的两套库、自定义服务或不兼容的数据格式，脚本会停止并提示检查。
 
@@ -72,7 +73,7 @@ cd "$HOME/workspace/ThoughtFlow"
 1. 安装含 SQLite FTS5 的 64 位 Python，建议 3.12。尚未在 Windows 真机验收。Windows 使用标准 Python 安装并保留 `py` 启动器，或确保 `python` 在 PATH 中可用。将压缩包完整解压到可写目录，例如 `D:\Apps\ThoughtFlow`。
 2. **先双击 `Example.cmd`**。首次启动自动建立独立示例库并打开浏览器，选“打开对应笔记”。示例禁用继承的模型端点，端口为 17839。关闭时在命令窗口按 Ctrl+C。再次打开会保留上次测试内容。
 3. **日常使用双击 `Start.cmd`**。默认使用 `%USERPROFILE%\ThoughtFlowData`，端口为 17838。首页默认空白引导，不自动加入样例。导入个人资料前先确认命令行显示的目录。
-4. 服务只监听 `127.0.0.1`。浏览器未自动打开时，复制启动窗口打印的本次入口。此链接只可使用一次，请勿转发。运行期间保留窗口。关闭服务后没有后台进程继续整理。
+4. 服务只监听 `127.0.0.1`。浏览器未自动打开时，直接打开启动窗口打印的首页地址。运行期间保留窗口。关闭服务后没有后台进程继续整理。
 
 需要自定库目录时，在工程根目录的 PowerShell 中执行。参数 `--root` 放在子命令前。
 

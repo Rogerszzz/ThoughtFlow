@@ -223,6 +223,12 @@ class Learning(Case):
 
 
 class Access(Case):
+    def test_mcp_requires_token(self):
+        for token in (None,'','invalid-client-token'):
+            with self.subTest(token=token),self.assertRaises(Error) as caught:
+                bridge.call(self.store,token,'get_policy',{})
+            self.assertEqual(403,caught.exception.status)
+
     def test_grants(self):
         c=self.do('client',name='甲',mode='D',readable=True)
         other=self.do('client',name='乙',mode='D',readable=True)
@@ -273,16 +279,24 @@ class Access(Case):
                 c.request(method,route,body=data,headers=headers or {})
                 r=c.getresponse()
                 return r.status,r.headers,r.read()
-        self.assertEqual(401,req('/v2/board','POST')[0])
-        url='/start?ticket='+srv.ticket
-        status,headers,_=req(url)
-        self.assertEqual(status,303)
-        self.assertEqual(403,req(url)[0])
-        auth={'Cookie':headers['Set-Cookie'].split(';')[0],'Content-Type':'application/json','X-ThoughtFlow':'local'}
-        self.assertEqual(403,req('/v2/board','POST',auth,b'{}')[0])
-        auth['Origin']='http://'+srv.host
-        self.assertEqual(200,req('/v2/demo','POST',auth,b'{}')[0])
-        self.assertEqual(2,len(json.loads(req('/v2/board','POST',auth,b'{}')[2])['notes']))
+        self.assertEqual('127.0.0.1',srv.server_address[0])
+        headers={'Content-Type':'application/json','X-ThoughtFlow':'local','Origin':'http://'+srv.host}
+        self.assertEqual(404,req('/start?ticket=obsolete')[0])
+        for path,method,body in [('/','GET',None),('/v2/board','POST',b'{}'),('/v2/demo','POST',b'{}')]:
+            status,response,_=req(path,method,headers,body)
+            self.assertEqual(200,status)
+            self.assertNotIn('Set-Cookie',response)
+        for extra in ({},{'Cookie':'tf_'+str(srv.server_port)+'=old'}):
+            status,_,data=req('/v2/board','POST',headers|extra,b'{}')
+            self.assertEqual(200,status)
+            self.assertEqual(2,len(json.loads(data)['notes']))
+        for key in headers:
+            missing={k:v for k,v in headers.items() if k!=key}
+            self.assertEqual(403,req('/v2/board','POST',missing,b'{}')[0])
+        for extra in ({'Origin':'http://bad.test'},{'Host':'bad.test'},{'Content-Type':'text/plain'}):
+            self.assertEqual(403,req('/v2/board','POST',headers|extra,b'{}')[0])
+        self.assertEqual(413,req('/v2/board','POST',headers,b'')[0])
+        self.assertEqual(404,req('/other','POST',headers,b'{}')[0])
         self.assertEqual(403,req('/',headers={'Host':'bad.test'})[0])
         self.assertEqual(404,req('/../thoughtflow/store.py')[0])
         for path in ('/','/app.js','/writing.js','/editor.js','/style.css','/lib/editor.js','/kernel/worker.js'):

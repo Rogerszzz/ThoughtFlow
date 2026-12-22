@@ -34,13 +34,14 @@ def server(root):
             for _ in range(200):
                 check(process.poll() is None, '服务提前退出，请检查上方错误')
                 lines = entry.read_text(encoding='utf-8').splitlines()
-                if lines and lines[-1].startswith('http://127.0.0.1:') and '?ticket=' in lines[-1]:
+                if lines and lines[-1].startswith('http://127.0.0.1:'):
                     break
                 time.sleep(0.05)
             else:
-                raise RuntimeError('未在 10 秒内收到启动入口')
+                raise RuntimeError('未在 10 秒内收到工作台地址')
             url = urllib.parse.urlsplit(lines[-1])
             check(url.hostname == '127.0.0.1' and url.port, '回环地址异常')
+            check(url.path == '/' and not url.query and not url.fragment, '启动地址应直接指向首页')
             yield url
         finally:
             if process.poll() is None:
@@ -54,48 +55,40 @@ def server(root):
     check(process.returncode == 0, '服务退出异常')
 
 
-def request(url, path, cookie='', body=None, expect=200):
-    headers = {'Cookie': cookie, 'Origin': 'http://' + url.netloc,
+def request(url, path, body=None):
+    headers = {'Origin': 'http://' + url.netloc,
                'Content-Type': 'application/json', 'X-ThoughtFlow': 'local'}
     data = None if body is None else json.dumps(body).encode()
     with contextlib.closing(http.client.HTTPConnection(url.netloc, timeout=15)) as client:
         client.request('GET' if data is None else 'POST', path, data, headers)
         response = client.getresponse()
         raw = response.read()
-        check(response.status == expect, f'HTTP {response.status}，预期 {expect}')
-        return raw, response.getheader('Set-Cookie', '').split(';')[0]
-
-
-def login(url):
-    path = url.path + '?' + url.query
-    _, cookie = request(url, path, expect=303)
-    check(cookie, '入口未签发会话')
-    request(url, path, expect=403)
-    return cookie
+        check(response.status == 200, f'HTTP {response.status}，预期 200')
+        check(response.getheader('Set-Cookie') is None, '工作台不应签发会话')
+        return raw
 
 
 def main():
     with tempfile.TemporaryDirectory(prefix='tf-preflight-') as tmp:
         root = Path(tmp) / '临时数据'
         with server(root) as url:
-            check(json.loads(request(url, '/health')[0])['service'] == 'ThoughtFlow', '健康检查失败')
-            request(url, '/v2/board', body={}, expect=401)
-            cookie = login(url)
-            html = request(url, '/')[0]
+            check(json.loads(request(url, '/health'))['service'] == 'ThoughtFlow', '健康检查失败')
+            request(url, '/v2/board', {})
+            html = request(url, '/')
             check(b'ThoughtFlow' in html, '首页缺失')
             for name in (b'app.js', b'style.css'):
-                check(name in html and request(url, '/' + name.decode())[0], '前端资源缺失')
-            check(request(url, '/kernel/pyodide.asm.wasm')[0][:4] == b'\0asm', '浏览器内核缺失')
-            note = json.loads(request(url, '/v2/save', cookie,
-                                     {'title':'测试笔记','body':'验证知识库重启后能检索'} )[0])
+                check(name in html and request(url, '/' + name.decode()), '前端资源缺失')
+            check(request(url, '/kernel/pyodide.asm.wasm')[:4] == b'\0asm', '浏览器内核缺失')
+            note = json.loads(request(url, '/v2/save', {'title':'测试笔记','body':'验证知识库重启后能检索'}))
         with server(root) as url:
-            request(url, '/v2/board', cookie, {}, expect=401)
-            rows = json.loads(request(url, '/v2/query', login(url), {'q':'重启后'})[0])
+            request(url, '/v2/board', {})
+            rows = json.loads(request(url, '/v2/query', {'q':'重启后'}))
             check(len(rows) == 1 and rows[0]['id'] == note['id'], '重启后未能找到测试笔记')
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
     print(f'通过 · Python {sys.version.split()[0]} · SQLite {sqlite3.sqlite_version}'
           f' · 服务子进程峰值 RSS {peak:.1f} MiB')
-    print('已验证回环服务、单次入口、资源、写入和重启检索。临时数据已清理。')
+    print('已验证首页直达、资源、写入和重启检索。临时数据已清理。')
+    print('网页不验证访问者身份。请确保只有可信设备能访问，避免直接对公网开放。')
 
 
 if __name__ == '__main__':

@@ -159,7 +159,7 @@ def start(port):
     until = time.monotonic() + 60
     while time.monotonic() < until:
         if healthy(port) and systemctl('is-active', SERVICE) == 'active':
-            print('工作台已就绪。新入口见 $XDG_RUNTIME_DIR/thoughtflow-entry', flush=True)
+            print(f'工作台已就绪 · 回环地址 http://127.0.0.1:{port}/', flush=True)
             return
         if systemctl('show', SERVICE, '-p', 'ActiveState', '--value') == 'failed':
             break
