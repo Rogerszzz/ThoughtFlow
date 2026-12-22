@@ -1,15 +1,16 @@
 # ThoughtFlow
 
-个人学习与研究工作台 · 0.1.3 单用户开发版 · 2026-12-22
+个人学习与研究工作台 · 0.1.4 单用户开发版 · 2026-12-22
 
 你可以从一段 AI 讨论、一篇手写笔记或一个 Jupyter Notebook 开始。下一次回来时，工作台会提示一个还值得想的问题。你可以回到原文、对照两次讨论的条件、做一次实验，或者暂时把这个分支搁下。结论由本人确认，每次修订可回看依据。
 
 **部署选择**　可以在 Windows 本机使用，也可以在 Ubuntu 上搭建个人工作台。2 核 2 GB 服务器建议只承担笔记存储、SQLite 全文检索和后台整理。Notebook 的 Python 代码在访问网页的电脑或平板上运行，模型按需接外部 API。核心功能无需 GPT 账号、Docker、WSL 或 Node.js。
 
-**升级前请检查访问范围。** 0.1.3 打开首页即可使用，取消了网页的一次性链接和会话验证。任何能访问工作台的人都能读写资料、管理 MCP 客户端和调用已配置的模型。请先关闭对公网开放的转发，远程使用时推荐通过 SSH 隧道访问。MCP 的令牌与逐项读取授权保持独立。
+**升级前请检查访问范围。** 从 0.1.3 起打开首页即可使用，取消了网页的一次性链接和会话验证。任何能访问工作台的人都能读写资料、管理 MCP 客户端和调用已配置的模型。请先关闭对公网开放的转发，远程使用时推荐通过 SSH 隧道访问。MCP 的令牌与逐项读取授权保持独立。
 
 | 场景 | 入口 | 知识库所在位置 |
 |---|---|---|
+| 多台电脑上的 AI 共享一个库 | [Remote MCP 与授权](docs/MCP.md) | 开启远程入口的同一套服务。客户端按条目和版本读取，写入先交草稿 |
 | 个人服务器，多设备轮换访问 | [Ubuntu 部署](docs/DEPLOYMENT.md) | 新装默认用 `~/data/thoughtflow`，旧库沿用 `~/ThoughtFlowData` |
 | 工作电脑独立使用 | Windows 下双击 `Start.cmd` | Windows 的 `%USERPROFILE%\ThoughtFlowData` |
 | 体验合成示例 | Ubuntu 下用示例命令，Windows 下双击 `Example.cmd` | 各自用户目录下的 `ThoughtFlowExample` |
@@ -44,6 +45,8 @@ cd "$HOME/workspace/ThoughtFlow"
 ```bash
 ./scripts/install.sh HEAD --install-dir "$HOME/services/thoughtflow" --port 18080
 ```
+
+远程 MCP 需要可选依赖以及独立的 `THOUGHTFLOW_PUBLIC_ORIGIN` 配置。默认不开放，原有令牌继续限于本机。先保护工作台的外部入口，再按 [接入手册](docs/MCP.md) 添加远程客户端。
 
 可用 `--data-dir`、`--backup-dir` 和 `--keep-releases` 另选知识库、备份目录和保留版本数。需要 MCP 或 PDF 时加 `--with-optional`。首次安装成功后，脚本保存设置到 `~/.config/thoughtflow/deploy.conf`。后续命令从这里读取配置。详见 [部署选项与已有安装](docs/DEPLOYMENT.md)。
 
@@ -151,4 +154,4 @@ py -3 scripts/check_trace.py
 node --test tests/test_editor.mjs
 ```
 
-MCP 子进程测试需要装有可选 SDK 的解释器，未安装时该项标记为跳过。Ubuntu 运维测试在 Linux、Python 3.12+ 和 Git 齐备时执行，使用临时数据与模拟用户服务管理器。前端测试建议 Node.js 24。需要单独重跑容量烟测时，使用 `py -3 scripts/scale.py --count 50001`，只生成临时数据。部署和日常使用不依赖 Node.js。
+stdio 与远程 MCP 测试需要装有可选 SDK 的解释器，未安装时相关项标记为跳过。Ubuntu 运维测试在 Linux、Python 3.12+ 和 Git 齐备时执行，使用临时数据与模拟用户服务管理器。前端测试建议 Node.js 24。需要单独重跑容量烟测时，使用 `py -3 scripts/scale.py --count 50001`，只生成临时数据。部署和日常使用不依赖 Node.js。
