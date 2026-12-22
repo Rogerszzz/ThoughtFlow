@@ -141,9 +141,15 @@ function settings(){
  ${check('auto_model','允许后台分析将每份待处理材料的前 6,500 字发送到上述地址，含历史资料的手动重分析。',cfg.auto_model,B.connected?'':'disabled')}
  ${check('chat_archive','收录站内讨论。主动结束或空闲 15 分钟后，保存最近 12 轮问题及每次回答的前 800 字。',cfg.chat_archive)}
  ${tip('修改设置将取消未完成的分析任务。对话每次发送当前问题和你明确选择的引文。')}<button class="primary">保存设置</button></form>`)+
- part('MCP 客户端',button('client','添加客户端','Plug','line'))+
- panel(tip('客户端通过本机 stdio 接入。开启读取能力后，还需在每份内容中授权具体版本。令牌只显示一次。')+
- (B.clients.filter(c=>c.enabled).map(c=>`<div class="task"><div>${e(c.name)}　${tag(modes.find(m=>m[0]===c.mode)[1])} ${tag(c.readable?'可逐项授权':'仅提交')}</div>${actions(c.mode==='B'?link('ticket:'+c.id,'单次许可'):'',link('revoke:'+c.id,'撤销客户端'))}</div>`).join('')||empty('尚无外部客户端')))
+ part('MCP 客户端',actions(button('client','添加本机客户端','Plug','line'),
+   B.mcp_url?primary('remote','添加远程客户端','Plus'):''))+
+ panel((B.mcp_url?tip('远程接入 · Streamable HTTP')+'<pre>'+e(B.mcp_url)+'</pre>'+
+   tip('每个设备或 AI 单独创建一个客户端。远程提交只生成草稿，在“讨论与整理”核对后采纳。'):
+   tip('当前仅提供本机 stdio 接入。'))+
+   tip('开启读取后，仍需在每份内容中授权具体版本。修订后需重新授权。')+
+   (B.clients.filter(c=>c.enabled).map(c=>`<div class="task"><div>${e(c.name)}　${tag(c.resource?(c.resource===B.mcp_url?'远程':'旧入口'):'本机')} ${tag(modes.find(m=>m[0]===c.mode)[1])} ${tag(c.readable?'可逐项授权':'仅提交')}</div>${
+     actions(c.resource&&c.resource===B.mcp_url?link('pair:'+c.id,'OAuth 配对码'):'',
+       c.mode==='B'?link('ticket:'+c.id,'单次许可'):'',link('revoke:'+c.id,'撤销客户端'))}</div>`).join('')||empty('尚无外部客户端')))
 }
 function sourceBody(a){
  if(a.book)return a.book.cells.map((c,i)=>`<div class="origin" data-loc="单元 ${i+1} · ${c.id}"><small>单元 ${i+1} · ${c.id}</small>${c.cell_type==='markdown'?markdown(contents(c.source),c.attachments):'<pre>'+e(contents(c.source))+'</pre>'+showOutputs(c)}</div>`).join('')
@@ -332,6 +338,17 @@ async function action(key){
  case 'cancel':return doAction('cancel',{id})
  case 'goal':return dialog('能力目标',titleField('希望独立做到什么')+field('如何判断完成',area('criteria','','',3)),d=>doAction('goal',{...d,target:current?.id}))
  case 'changeGoal':return doAction('goal',{id,base:+arg,state:extra})
+ case 'remote':return dialog('添加远程客户端',field('名称',input('name','例如 个人电脑上的 OpenCode','','required maxlength="60"'))+
+  tip('只接收讨论草稿。请不要发送聊天全文或敏感内容。')+check('readable','允许逐项授权读取，初始无可读材料。'),async d=>{
+   const result=await api('client',{name:d.name,mode:'C',remote:true,readable:!!d.readable})
+   await reload()
+   dialog('连接 '+d.name,tip('Streamable HTTP 地址')+'<pre>'+e(B.mcp_url)+'</pre>'+
+    tip('支持请求头的客户端使用下方配置。令牌只显示一次，请保存在设备的密钥设置里。')+
+    '<pre>Authorization: Bearer '+e(result.token)+'</pre>'+
+    tip('ChatGPT 请选 OAuth 动态注册。开始连接后，在本页对应客户端生成配对码，无需向 ChatGPT 发送令牌。'))
+  })
+ case 'pair':return dialog('OAuth 配对码',tip('只在你刚刚发起的 ThoughtFlow 授权页填写。10 分钟内有效，只可使用一次。配对成功后替换此客户端的旧 OAuth 连接。')+
+  '<pre>'+e((await api('grant',{client:id,action:'pair'})).code)+'</pre>')
  case 'client':return dialog('添加本机客户端',field('名称',input('name','例如 本地研究助手','','required'))+field('阶段材料收录方式',select('mode',modes,'C'))+check('readable','允许逐项授权读取，初始无可读材料。'),async d=>{
   const result=await api('client',{...d,readable:!!d.readable});await reload();dialog('保存客户端令牌',tip('仅显示一次。请为该客户端配置环境变量 THOUGHTFLOW_CLIENT_TOKEN。')+'<pre>'+e(result.token)+'</pre>')
  },'生成令牌')

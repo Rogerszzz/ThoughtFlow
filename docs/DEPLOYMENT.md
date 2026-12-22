@@ -1,6 +1,6 @@
 # Ubuntu 单用户部署与访问
 
-适用于 0.1.3，按 Ubuntu 24.04 LTS、普通 SSH 用户和 2 核 2 GB 规划。首次安装命令见 [README](../README.md)。Windows 仍可独立运行。服务器和电脑各自保存一套数据，上传资料前先确认内容允许离开原设备。
+适用于 0.1.4，按 Ubuntu 24.04 LTS、普通 SSH 用户和 2 核 2 GB 规划。首次安装命令见 [README](../README.md)。Windows 仍可独立运行。服务器和电脑各自保存一套数据，上传资料前先确认内容允许离开原设备。
 
 **工作台不验证网页访问者的身份。** 升级前请检查云安全组、代理和端口转发，确保只有你能连接工作台。能连接的人可以读写资料、管理客户端授权、调用已配置的模型。即使应用只监听回环地址，公开的反向代理也会扩大访问范围。本机上的其他用户和进程同样可能访问。
 
@@ -48,7 +48,7 @@
 | `~/.config/thoughtflow/deploy.conf` | 首次安装或兼容旧版升级后保存的目录、端口和保留数量 |
 | `~/.config/thoughtflow/model.env` | 用户提供的可选模型配置，更新程序时保留 |
 | `~/backups/thoughtflow/` | 归档、同名校验文件和接管前的旧服务模板，单独管理保留期限 |
-| `$XDG_RUNTIME_DIR/thoughtflow-entry` | 用户服务启动输出。0.1.3 最后一行是固定首页地址，旧版本可能包含一次性链接，请勿转发 |
+| `$XDG_RUNTIME_DIR/thoughtflow-entry` | 用户服务启动输出。0.1.3 起最后一行是固定首页地址，旧版本可能包含一次性链接，请勿转发 |
 
 程序和数据目录应当分开。发布目录由脚本管理，放在里面的手写文件会随旧版本清理。服务器使用 Git 管理的提交，不需要在发布目录运行 Git、手动激活虚拟环境或复制 Windows 的虚拟环境。
 
@@ -129,7 +129,8 @@ cd "$HOME/apps/thoughtflow/current"
 ```
 
 - 首次安装用 `./scripts/install.sh HEAD --with-optional`。以后可在源码仓库运行 `./scripts/deploy.sh HEAD --with-optional` 新增可选依赖。此模式会按版本中的 `requirements-optional.txt` 安装 MCP 和 PDF 包，需可用软件源或配置好离线 wheel。后续升级沿用当前版本的扩展选择。中文图片 OCR 需另装 Tesseract 和相应语言包。
-- [MCP 客户端](MCP.md) 使用 stdio。程序路径填写安装目录下 `current/.venv/bin/python` 的绝对路径，工作目录填安装目录下 `current` 的绝对路径，参数依次为 `-m`、`thoughtflow`、`--root`、数据链接绝对路径、`mcp`。客户端令牌由单独的进程环境传入。每次切换版本或恢复后重新启动客户端。
+- 多台设备共用一套库时，先部署可选依赖，再按 [Remote MCP](MCP.md) 配置公开来源和客户端授权。工作台必须由网络或代理独立保护。
+- 本机 MCP 仍支持 stdio。程序路径填写安装目录下 `current/.venv/bin/python` 的绝对路径，工作目录填安装目录下 `current` 的绝对路径，参数依次为 `-m`、`thoughtflow`、`--root`、数据链接绝对路径、`mcp`。客户端令牌由单独的进程环境传入。每次切换版本或恢复后重新启动客户端。
 - 模型可选。运行 `install -d -m 700 "$HOME/.config/thoughtflow"`，用编辑器创建 `model.env` 并设为 600 权限。每行一个变量，按需配置 `THOUGHTFLOW_BASE_URL` 与 `THOUGHTFLOW_API_KEY`。远端调用需要 HTTPS 和 `THOUGHTFLOW_ALLOW_REMOTE=1`。回环地址指向服务器本机。阅读 [权限边界](MCP.md) 后再启用，重启服务使配置生效。
 
 ## 常见问题

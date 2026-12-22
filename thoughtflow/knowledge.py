@@ -290,5 +290,7 @@ def board(s):
                 paused=[d for d in prefs.values() if d['state']=='defer'],
                 drafts=[dict(r) for r in s.all("SELECT id,client FROM receipts WHERE status='draft'")],
                 counts=dict(s.all('SELECT kind,count(*) FROM idx.heads GROUP BY kind')),
-                clients=[dict(r) for r in s.all('SELECT id,name,mode,readable,enabled FROM clients')])
+                clients=[dict(r) for r in s.all(
+                    'SELECT id,name,mode,readable,enabled,resource FROM clients '
+                    'LEFT JOIN remote_clients ON client=id')])
 

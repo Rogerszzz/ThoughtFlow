@@ -40,6 +40,7 @@ def info(s):
     if extra and extra not in profiles:
         profiles.append(extra)
     data.update(version=VERSION,library=s.store.id,profiles=profiles,
+                mcp_url=bridge.remote_url(),
                 endpoint=base or ('地址未获准' if remote else ''),connected=bool(base))
     return data
 

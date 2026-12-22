@@ -156,6 +156,13 @@ CREATE TABLE IF NOT EXISTS jobs(
 CREATE INDEX IF NOT EXISTS job_due ON jobs(status,due);
 CREATE TABLE IF NOT EXISTS clients(
  id TEXT PRIMARY KEY,name TEXT,secret TEXT,mode TEXT,readable INTEGER,enabled INTEGER);
+CREATE TABLE IF NOT EXISTS remote_clients(
+ client TEXT PRIMARY KEY,resource TEXT NOT NULL,pair_hash TEXT UNIQUE,pair_until INTEGER);
+CREATE TABLE IF NOT EXISTS oauth_apps(
+ id TEXT PRIMARY KEY,resource TEXT NOT NULL,metadata TEXT NOT NULL,issued INTEGER);
+CREATE TABLE IF NOT EXISTS oauth_sessions(
+ client TEXT PRIMARY KEY,app TEXT NOT NULL,access_hash TEXT UNIQUE,access_until INTEGER,
+ refresh_hash TEXT UNIQUE,refresh_until INTEGER);
 CREATE TABLE IF NOT EXISTS grants(client TEXT, target TEXT, rev INTEGER, PRIMARY KEY(client,target));
 CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,client TEXT,expires REAL);
 CREATE TABLE IF NOT EXISTS receipts(

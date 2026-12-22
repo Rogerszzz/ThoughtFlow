@@ -87,6 +87,15 @@ python3 scripts/check_ubuntu.py
 - [独立自检](../scripts/check_ubuntu.py) 验证首页地址不含票据，未签发会话 Cookie，重启后可直接检索已写入的笔记。[前端测试](../tests/test_editor.mjs) 验证浏览器缺少 `crypto.randomUUID` 时仍能生成 32 位十六进制标识。另用 Node.js 模拟页面元素，对接真实回环服务，验证首页、设置、笔记列表与服务重启后读取。未在完整浏览器中复测。接口约束参考 MDN 的 [randomUUID](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID) 和 [getRandomValues](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/getRandomValues)。
 - 用与 GitHub `245b089` 相同的源码树重建 0.1.2。指定三个独立目录，使用端口 18080 升级到 0.1.3，回滚到 0.1.2，再次切回并恢复备份。旧版无会话访问工作台接口返回 401，新版返回 200。19 份正本文件摘要、部署配置和服务单元内容保持一致。使用临时用户服务管理器替身，未接触真实主机或代理。
 
+## V11　0.1.4 Remote MCP
+
+2026-12-22，Linux 临时库与合成材料。对应 [D14](../DECISIONS.md)。安装可选依赖后运行 `python3 -m unittest discover -s tests -p test_remote.py -v`。未安装 SDK 时远程用例跳过。SDK 仍有既有的 lifespan 类型提示警告。
+
+- [测试](../tests/test_remote.py) 通过真实回环套接字与 MCP Python SDK 验证两个并发客户端、六个工具的发现、版本授权、修改后失效、草稿、重复提交、本人回执和撤权。验证远程虚拟主机不能访问网页管理接口，错误来源和本机令牌被拒绝。
+- 本地测试动态注册、单次配对、授权码 PKCE、错误挑战与错误资源拒绝、刷新轮换、服务重启与撤权。另用临时证书和 Nginx 反代，Chromium 走查工作台登录、客户端创建、生成配对码和授权页，拦截回调后在本地换取令牌。两类令牌都经 HTTPS 列出六个工具并调用策略查询。
+- 使用用户服务管理器替身，从对应 GitHub `a893e32` 的 0.1.3 源码树升级到含可选依赖的 0.1.4，回滚并再次启用，演练归档恢复。19 份正本文件摘要、安装配置和用户服务模板均保持一致。
+- 尚未在目标 ECS 签发公网证书、等待续签或使用真实 ChatGPT、OpenCode、Codex 账号联调。不能由本机测试推断第三方是否接受特定 IP 和端口。
+
 ## 哪些结论仍不能下
 
 - 未经目标 Windows 设备、真实模型和首选外部客户端验收，当前仅供小范围试用。默认不连接 GPT 服务。

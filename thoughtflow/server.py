@@ -23,6 +23,28 @@ CSP=("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-i
      "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
+WEB_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+             'Content-Security-Policy':CSP,'Cache-Control':'no-store'}
+MAX_BODY=25*1024*1024
+
+
+def web_get(url):
+    if url=='/health':
+        return dumps({'service':'ThoughtFlow'}).encode(),'application/json'
+    path=(WEB/(urllib.parse.unquote(url).lstrip('/') or 'index.html')).resolve()
+    check(WEB in path.parents and path.is_file(),'页面不存在',404)
+    return path.read_bytes(),MIME.get(path.suffix,mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+
+
+def check_post(path,headers,origins):
+    check(headers.get('Origin') in origins and headers.get('X-ThoughtFlow')=='local' and
+          headers.get('Content-Type','').split(';')[0].strip().lower()=='application/json','拒绝跨站请求',403)
+    check(path.startswith('/v2/'),'接口不存在',404)
+    n=int(headers.get('Content-Length',0))
+    check(0<n<=MAX_BODY,'请求太大或为空',413)
+    return n
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
@@ -32,10 +54,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type',typ)
         self.send_header('Content-Length',str(len(raw)))
-        self.send_header('X-Content-Type-Options','nosniff')
-        self.send_header('Referrer-Policy','no-referrer')
-        self.send_header('Content-Security-Policy',CSP)
-        self.send_header('Cache-Control','no-store')
+        for name,value in WEB_HEADERS.items():
+            self.send_header(name,value)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -57,20 +77,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500,{'error':'本机操作失败，请检查磁盘空间与服务窗口'})
 
     def get_route(self):
-        url=urllib.parse.urlsplit(self.path)
-        if url.path=='/health':
-            return self.reply(200,{'service':'ThoughtFlow'})
-        path=(WEB/(urllib.parse.unquote(url.path).lstrip('/') or 'index.html')).resolve()
-        check(WEB in path.parents and path.is_file(),'页面不存在',404)
-        return self.reply(200,path.read_bytes(),MIME.get(path.suffix,mimetypes.guess_type(path.name)[0] or 'application/octet-stream'))
+        return self.reply(200,*web_get(urllib.parse.urlsplit(self.path).path))
 
     def post_route(self):
-        check(self.headers.get('Origin')=='http://'+self.server.host and
-              self.headers.get('X-ThoughtFlow')=='local' and
-              self.headers.get_content_type()=='application/json','拒绝跨站请求',403)
-        check(self.path.startswith('/v2/'),'接口不存在',404)
-        n=int(self.headers.get('Content-Length',0))
-        check(0<n<=25*1024*1024,'请求太大或为空',413)
+        n=check_post(self.path,self.headers,('http://'+self.server.host,))
         payload=json.loads(self.rfile.read(n))
         result=self.server.app.call(self.path[4:],payload)
         self.reply(200,result)
@@ -111,7 +121,15 @@ def owner(store):
 
 def serve(store,port,launch):
     stop=threading.Event()
-    with owner(store), make_server(store,port) as srv:
+    origin=os.getenv('THOUGHTFLOW_PUBLIC_ORIGIN')
+    start=make_server
+    if origin:
+        try:
+            from .remote import remote_server
+        except ImportError as err:
+            raise Error('远程 MCP 需要安装 requirements-optional.txt 或以 --with-optional 部署') from err
+        start=lambda store,port: remote_server(store,port,origin)
+    with owner(store), start(store,port) as srv:
         worker=start_worker(store,stop)
         def archive():
             while not stop.wait(4):
