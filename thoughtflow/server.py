@@ -1,12 +1,10 @@
-"""Loopback-only local app. Use a fresh launch ticket for each browser session."""
+"""Single-user loopback workspace. Restrict access at the network boundary."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from http.cookies import SimpleCookie
 import json
 import contextlib
 import os
 import mimetypes
 from pathlib import Path
-import secrets
 import threading
 import urllib.parse
 import webbrowser
@@ -29,11 +27,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
-    def reply(self,code,data,typ='application/json; charset=utf-8',**headers):
+    def reply(self,code,data,typ='application/json; charset=utf-8'):
         raw=data if isinstance(data,bytes) else dumps(data).encode()
         self.send_response(code)
-        for key,val in headers.items():
-            self.send_header(key,val)
         self.send_header('Content-Type',typ)
         self.send_header('Content-Length',str(len(raw)))
         self.send_header('X-Content-Type-Options','nosniff')
@@ -62,13 +58,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_route(self):
         url=urllib.parse.urlsplit(self.path)
-        if url.path=='/start':
-            ticket=urllib.parse.parse_qs(url.query).get('ticket',[''])[0]
-            with self.server.guard:
-                check(ticket and secrets.compare_digest(ticket,self.server.ticket),'入口已失效，请使用原浏览器或重启服务',403)
-                self.server.ticket=''
-            cookie=f'tf_{self.server.server_port}={self.server.cookie}; HttpOnly; SameSite=Strict; Path=/'
-            return self.reply(303,b'',**{'Set-Cookie':cookie,'Location':'/'})
         if url.path=='/health':
             return self.reply(200,{'service':'ThoughtFlow'})
         path=(WEB/(urllib.parse.unquote(url.path).lstrip('/') or 'index.html')).resolve()
@@ -76,9 +65,6 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200,path.read_bytes(),MIME.get(path.suffix,mimetypes.guess_type(path.name)[0] or 'application/octet-stream'))
 
     def post_route(self):
-        c=SimpleCookie(self.headers.get('Cookie',''))
-        key='tf_'+str(self.server.server_port)
-        check(key in c and secrets.compare_digest(c[key].value,self.server.cookie),'请从启动窗口的一次性链接进入工作台',401)
         check(self.headers.get('Origin')=='http://'+self.server.host and
               self.headers.get('X-ThoughtFlow')=='local' and
               self.headers.get_content_type()=='application/json','拒绝跨站请求',403)
@@ -99,9 +85,6 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(store,port):
     httpd=ThreadingHTTPServer(('127.0.0.1',port),Handler)
     httpd.host='127.0.0.1:'+str(httpd.server_port)
-    httpd.guard=threading.Lock()
-    httpd.ticket=secrets.token_urlsafe(28)
-    httpd.cookie=secrets.token_urlsafe(36)
     httpd.app=Application(store)
     return httpd
 
@@ -137,9 +120,10 @@ def serve(store,port,launch):
                 except Exception:
                     logging.exception('讨论归档异常')
         threading.Thread(target=archive,daemon=True).start()
-        url=f'http://{srv.host}/start?ticket={srv.ticket}'
-        print('ThoughtFlow · 仅本机访问\n数据目录',store.root,flush=True)
-        print('本次启动的单次入口，请勿转发\n'+url,flush=True)
+        url=f'http://{srv.host}/'
+        print('ThoughtFlow · 监听本机回环地址\n数据目录',store.root,flush=True)
+        print('网页不验证访问者身份，能连接到工作台的人都可以读写知识库。',flush=True)
+        print(url,flush=True)
         if launch:
             webbrowser.open(url)
         try:

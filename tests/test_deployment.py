@@ -475,5 +475,10 @@ class Deployment(unittest.TestCase):
                 response = client.getresponse()
                 self.assertEqual(response.status, 200)
                 self.assertTrue(response.read())
-            client.request('POST', '/v2/board', b'{}')
-            self.assertEqual(client.getresponse().status, 401)
+            headers = {'Origin': f'http://127.0.0.1:{new_port}', 'X-ThoughtFlow': 'local',
+                       'Content-Type': 'application/json'}
+            client.request('POST', '/v2/board', b'{}', headers)
+            response = client.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIsNone(response.getheader('Set-Cookie'))
+            self.assertTrue(response.read())

@@ -133,7 +133,7 @@ async function history(){
 const modes=[['A','A · 手动提交'],['B','B · 每次先问'],['C','C · 自动草稿'],['D','D · 自动归档']]
 function settings(){
  const cfg=B.config
- return head('设置与接入','','本地写作、检索和实验无需登录 GPT 账号。')+
+ return head('设置与接入','','本地写作、检索和实验无需登录 GPT 账号。网页不验证身份，所有能访问工作台的人都能读写知识库和管理客户端。')+
  part('学习助手')+
  panel(`<form id="settings">${field('本库自动化程度',select('level',[[0,'L0 · 手动分析'],[1,'L1 · 自动分析并预览'],[2,'L2 · 保留独立整理记录'],[3,'L3 · 另提供一步学习建议']],cfg.level))}
  ${field('OpenAI 兼容模型',select('model',B.profiles.map(m=>[m,m]),cfg.model))}

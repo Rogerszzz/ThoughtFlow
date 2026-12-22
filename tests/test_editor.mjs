@@ -1,12 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,existsSync} from 'node:fs'
+import {uid} from '../web/model.js'
 import {notebooks,parseBook} from '../web/books.js'
 import {assemble,makeSheet,splitText,pack,freshBlock} from '../web/blocks.js'
 import {docFields} from '../web/editor.js'
 import {markdown} from '../web/view.js'
 import {chartSpec} from '../web/visuals.js'
 const data=file=>JSON.parse(readFileSync(new URL(file,import.meta.url)))
+test('http_workspace_ids',()=>{
+ const descriptor=Object.getOwnPropertyDescriptor(crypto,'randomUUID')
+ try{
+  Object.defineProperty(crypto,'randomUUID',{value:undefined,configurable:true})
+  const ids=Array.from({length:32},uid)
+  assert.equal(new Set(ids).size,ids.length)
+  for(const id of ids)assert.match(id,/^[a-f0-9]{32}$/)
+ }finally{
+  if(descriptor)Object.defineProperty(crypto,'randomUUID',descriptor)
+  else delete crypto.randomUUID
+ }
+})
 test('long_markdown',()=>{
  const prose='## 原问题\r\n\r\n一段完整正文 🌿\r\n\r\n```python\r\nprint(1)\r\n\r\nprint(2)\r\n```\r\n\r\n$$\r\nu=t/T\r\n$$\r\n\r\n'+('三段式笔记示例'.repeat(90)+'\r\n\r\n').repeat(20)
  const sheet=makeSheet({id:'test',text:prose,kind:'note'})
