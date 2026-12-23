@@ -1,0 +1,4 @@
+# Optional dependencies for the 0.2 Markdown workspace only.
+PyYAML==6.0.3
+markdown-it-py==4.0.0
+mdurl==0.1.2

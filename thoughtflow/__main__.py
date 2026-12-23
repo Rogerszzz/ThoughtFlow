@@ -3,14 +3,14 @@ import json
 import os
 from pathlib import Path
 import sys
-from . import VERSION, ingest
+from . import VERSION, ingest, workspace
 from .store import Store, Error, check
 
 
 def main():
     p=argparse.ArgumentParser(prog='python -m thoughtflow')
     p.add_argument('--version', action='version', version=VERSION)
-    p.add_argument('--root',default=os.getenv('THOUGHTFLOW_HOME',str(Path.home()/'ThoughtFlowData')))
+    p.add_argument('--root')
     sub=p.add_subparsers(dest='cmd',required=True)
     web=sub.add_parser('serve',help='启动本机工作台')
     web.add_argument('--port',type=int,default=17838)
@@ -21,7 +21,14 @@ def main():
     reg=sub.add_parser('register',help='按原路径登记文档，只读解析')
     reg.add_argument('paths',nargs='+')
     reg.add_argument('--tag',action='append',default=[])
+    workspace.add_commands(sub)
     opts=p.parse_args()
+    if opts.cmd=='workspace':
+        if not opts.root:
+            p.error('workspace 需要在子命令之前显式指定 --root 测试目录')
+        return workspace.run(opts)
+    if opts.root is None:
+        opts.root=os.getenv('THOUGHTFLOW_HOME',str(Path.home()/'ThoughtFlowData'))
     store=Store(opts.root,create=opts.cmd not in ('check','mcp'))
     if opts.cmd=='serve':
         from .server import serve
