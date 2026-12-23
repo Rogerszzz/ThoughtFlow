@@ -1,0 +1,417 @@
+import './app.css'
+import { $, api, btn, esc, icon, popup, toast } from './ui.js'
+import { indexGraph, topics, leaf } from './model.js'
+import { mapPanel, attachMap } from './graph.js'
+import { renderMarkdown } from './markdown.js'
+import { openEditor, notifyEdit } from './editor.js'
+
+let model,
+  token,
+  current,
+  recent = [],
+  section = '',
+  theme = 0
+let revision = 0,
+  detach = () => {},
+  error = '',
+  running
+const nav = [
+  ['home', 'House', '首页'],
+  ['library', 'NotebookText', '全部笔记'],
+  ['graph', 'Network', '知识图谱'],
+  ['issues', 'Unlink', '链接检查'],
+]
+const page = () => location.hash.slice(1).split('/')[0] || 'home'
+const key = () => location.hash.split('/').slice(1).join('/')
+const go = (hash) => {
+  $('popup').close()
+  document.body.classList.remove('drawer')
+  if (location.hash === '#' + hash || (!location.hash && hash === 'home')) render()
+  else location.hash = hash
+}
+const open = (id) => go('note/' + id)
+function rail() {
+  const dirs = model.dirs
+  const status = error ? '请检查同步' : '本地文件已同步'
+  $('rail').innerHTML = `<button data-action="home" class="brand"><span>${icon('Waypoints')}</span>
+    <strong>ThoughtFlow<small>个人知识库</small></strong></button>
+    <nav>${nav
+      .map(
+        ([
+          id,
+          ico,
+          name,
+        ]) => `<button data-action="${id}" class="${page() === id ? 'chosen' : ''}">${icon(ico)}
+      ${name}${
+        id === 'library'
+          ? `<small>${model.nodes.length}</small>`
+          : id === 'issues' && model.issues.length
+            ? `<small class="attention">${model.issues.length}</small>`
+            : ''
+      }</button>`
+      )
+      .join('')}</nav>
+    <div class="dir-title">知识目录</div>
+    <div class="directories">${
+      dirs
+        .map((dir) => {
+          const group = model.groups.get(dir)
+          return `<button class="dir ${page() === 'folder' && encodeURIComponent(dir) === key() ? 'chosen' : ''}"
+        data-dir="${esc(dir)}" title="${esc(dir || '根目录')}"><span class="swatch" style="color:${group[0].color}">${icon('Folder')}</span>
+        <span>${esc(dirs.some((d) => d !== dir && leaf(d) === leaf(dir)) ? dir : leaf(dir))}</span><small>${group.length}</small></button>`
+        })
+        .join('') || '<p class="muted">新建笔记时可指定目录</p>'
+    }</div>
+    <div class="local"><i class="${error ? 'warn' : ''}"></i>${status}${btn('refresh', 'RefreshCw', '刷新目录')}</div>`
+  const breadcrumb =
+    page() === 'note'
+      ? model.byId.get(key())?.title || '笔记'
+      : page() === 'folder'
+        ? leaf(decodeDir())
+        : nav.find((r) => r[0] === page())?.[2] || '首页'
+  $('topbar').innerHTML = `${btn('menu', 'PanelLeft', '切换侧栏')}
+    <div class="breadcrumbs"><button data-action="home">知识库</button>${icon('ChevronRight')}<b>${esc(breadcrumb)}</b></div>
+    <div class="end"><button data-action="search" class="find" aria-label="搜索笔记">${icon('Search')}<span>搜索笔记</span><kbd>Ctrl K</kbd></button>
+    ${btn('new', 'Plus', '新建笔记', '新建笔记', 'primary')}</div>`
+}
+
+function decodeDir() {
+  try {
+    return decodeURIComponent(key())
+  } catch {
+    return ''
+  }
+}
+function row(n, sub = n.dir || '根目录') {
+  return `<button data-note="${n.id}" class="row" title="${esc(n.path)}">
+    <span class="file" style="--tone:${n.color}">${icon('FileText')}</span>
+    <span><b>${esc(n.title)}</b><small>${esc(sub)}</small></span>${icon('ChevronRight')}</button>`
+}
+function direction() {
+  const picks = topics(model, recent)
+  const item = picks[theme % picks.length]
+  return `<section class="topic"><header><h2>${icon('Compass')}研究方向</h2>
+    ${picks.length > 1 ? btn('next', 'RotateCw', '换一条', '换一条') : ''}</header>
+    ${
+      item
+        ? `<button class="suggestion" data-action="topic"><strong>${esc(item.node.title)}</strong>
+      <span>${esc(item.hint)}</span></button><div class="based"><small>依据笔记关联</small>
+      ${btn('topic', 'ArrowUpRight', '查看方向', '查看方向')}</div>`
+        : '<strong>从感兴趣的主题开始</strong><p>添加笔记后，这里会根据真实关联推荐可以继续学习的内容。</p>'
+    }</section>`
+}
+function showTopic() {
+  const picks = topics(model, recent),
+    item = picks[theme % picks.length]
+  if (!item) return
+  popup(
+    '研究方向',
+    `<h2>${esc(item.node.title)}</h2><p>${esc(item.hint)}</p>
+    <p class="muted">根据已有链接和最近阅读排序，未调用 AI。</p>
+    ${row(item.node)}${item.related.length ? '<h3>关联阅读</h3>' + item.related.map((n) => row(n)).join('') : ''}
+    ${
+      picks.length > 1
+        ? '<h3>其他方向</h3>' +
+          picks
+            .filter((p) => p !== item)
+            .map((p) => row(p.node, p.hint))
+            .join('')
+        : ''
+    }`
+  )
+}
+function reading() {
+  const docs = recent.map((id) => model.byId.get(id)).filter(Boolean)
+  const more =
+    docs.length < 3 ? model.latest.filter((n) => !recent.includes(n.id)).slice(0, 3 - docs.length) : []
+  return `<section class="reading panel"><header><h2>${icon('History')}最近阅读</h2>
+    ${docs.length > 4 ? btn('recent', 'ChevronRight', '全部阅读记录', '全部') : ''}</header>
+    ${
+      docs.length
+        ? docs
+            .slice(0, 4)
+            .map((n) => row(n))
+            .join('')
+        : '<p class="muted">打开笔记后，阅读记录会显示在这里。</p>'
+    }
+    ${more.length ? '<h3 class="latest-title">最近更新</h3>' + more.map((n) => row(n)).join('') : ''}</section>`
+}
+function home() {
+  return `<div class="home">${mapPanel(model)}<div class="stack">${direction()}${reading()}</div></div>`
+}
+const reasons = { ambiguous: '同名或旧路径冲突', missing: '未找到目标', moved: '路径已变更' }
+function suggestion(item) {
+  if (item.syntax === 'markdown') {
+    try {
+      return decodeURIComponent(item.suggested)
+    } catch {
+      /* show the original spelling */
+    }
+  }
+  return item.suggested
+}
+function issueList(items) {
+  return items
+    .map(
+      (i) => `<button class="issue" data-note="${i.source}">
+    <span>${esc(reasons[i.reason])}</span><b>${esc(i.destination)}</b>
+    <small>来自 ${esc(i.path)}</small>${i.suggested ? `<small>建议目标　${esc(suggestion(i))}</small>` : ''}
+    ${i.candidates?.length ? `<small>候选　${esc(i.candidates.join('、'))}</small>` : ''}</button>`
+    )
+    .join('')
+}
+function library() {
+  if (page() === 'issues')
+    return `<section class="listing panel"><h1>链接检查</h1>
+    <p>点击条目查看引用原文。确认目标后，在编辑器内调整链接。</p>
+    ${issueList(model.issues) || '<div class="empty">当前没有需要核对的引用。</div>'}</section>`
+  const dir = page() === 'folder' ? decodeDir() : null
+  const notes = model.latest.filter((n) => dir === null || n.dir === dir)
+  return `<section class="listing panel"><header><h1>${esc(dir === null ? '全部笔记' : dir || '根目录')}</h1>
+    <small>最近更新 · 共 ${notes.length} 篇</small></header>
+    ${notes.map((n) => row(n)).join('') || '<div class="empty">这个目录还没有笔记。</div>'}</section>`
+}
+function article(n, doc) {
+  const related = (title, list) => `<div class="links"><h3>${title}<small>${list.length}</small></h3>
+    ${list.map((r) => row(r)).join('') || '<p class="muted">暂无链接</p>'}</div>`
+  return `<div class="document"><section class="paper panel">
+    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</header>
+    <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 版本 ${doc.rev}</div>
+    <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, n) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
+    <aside class="stack">${mapPanel(model, n)}
+      <section class="panel related">${related('反向链接', n.incoming)}${related('文中引用', n.outgoing)}
+      ${n.issues.length ? '<h3>需要核对</h3>' + issueList(n.issues) : ''}</section></aside></div>`
+}
+async function render(keepScroll = false) {
+  if (!model || $('editor').open) return
+  const serial = ++revision
+  detach()
+  detach = () => {}
+  const top = keepScroll ? window.scrollY : 0
+  current = null
+  const name = page(),
+    id = key()
+  let html, focus
+  if (name === 'note') {
+    const n = model.byId.get(id)
+    try {
+      if (!n) throw Error('这篇笔记已移除，或不在当前知识库中。')
+      const doc = await api('read', { id, visit: true })
+      if (serial !== revision || $('editor').open) return
+      current = doc
+      recent = [id, ...recent.filter((i) => i !== id)].slice(0, 50)
+      focus = n
+      html = article(n, doc)
+    } catch (e) {
+      if (serial !== revision) return
+      html = `<section class="panel empty"><p>${esc(e.message)}</p>${btn('refresh', 'RefreshCw', '刷新目录', '刷新目录')}${btn('home', 'House', '返回首页', '返回首页')}</section>`
+    }
+  } else if (name === 'graph') html = mapPanel(model, null, true)
+  else if (['library', 'issues', 'folder'].includes(name)) html = library()
+  else html = home()
+  rail()
+  $('main').innerHTML = html
+  document.title = (focus?.title || '个人知识库') + ' · ThoughtFlow'
+  const plane = $('main').querySelector('.plane')
+  if (plane) detach = attachMap(plane, model, focus, open)
+  window.scrollTo(0, top)
+  if (section) {
+    const target = [...document.querySelectorAll('.prose :is(h1,h2,h3,h4,h5,h6)')].find(
+      (el) => el.textContent.trim() === section
+    )
+    target?.scrollIntoView({ block: 'center' })
+    section = ''
+  }
+}
+
+function notice(message) {
+  error = message
+  $('notice').hidden = !message
+  $('notice').innerHTML = message
+    ? `<span>${esc(message)}</span>${btn('refresh', 'RotateCw', '重试', '重试')}`
+    : ''
+}
+async function sync(force = false, afterSave = false) {
+  if (running) {
+    await running
+    if (!force && !afterSave) return
+  }
+  running = (async () => {
+    try {
+      const data = await api(force ? 'refresh' : 'state', { token })
+      const changed = data.graph || data.error !== error || recent.join() !== data.recent.join()
+      recent = data.recent
+      notice(data.error)
+      if (data.graph) {
+        model = indexGraph(data.graph)
+        token = data.token
+      }
+      if ($('editor').open) {
+        if (!afterSave) notifyEdit(model)
+        return
+      }
+      if (changed || force) await render(true)
+    } catch (err) {
+      notice(err.message)
+    }
+  })()
+  try {
+    await running
+  } finally {
+    running = null
+  }
+}
+
+function edit(doc) {
+  openEditor(
+    doc,
+    model,
+    (saved) => {
+      if (saved) {
+        open(saved.id)
+        toast('已保存到 ' + saved.path)
+      } else render(true)
+    },
+    () => sync(false, true)
+  )
+}
+function newNote() {
+  const folder = page() === 'folder' ? decodeDir() : model.byId.get(current?.id)?.dir || ''
+  const el = popup(
+    '新建笔记',
+    `<form id="new-form"><label>笔记标题
+    <input id="name" required autocomplete="off" maxlength="180" placeholder="例如，输入整形" autofocus></label>
+    <label>保存目录<input id="folder" value="${esc(folder)}" list="dirs" placeholder="根目录，可输入新目录如 运动控制/轨迹规划"></label>
+    <datalist id="dirs">${model.dirs.map((dir) => `<option value="${esc(dir)}">`).join('')}</datalist>
+    <p class="form-error" role="alert"></p><div class="foot"><small>保存时创建文件和目录</small>
+    <button type="submit" class="primary">开始编辑</button></div></form>`
+  )
+  $('new-form').onsubmit = (ev) => {
+    ev.preventDefault()
+    const title = $('name').value.trim().replace(/\.md$/i, '').trim()
+    const dir = $('folder').value.trim().replaceAll('\\', '/')
+    const path = (dir ? dir + '/' : '') + title + '.md'
+    const invalid =
+      !title ||
+      title.includes('/') ||
+      /[\\:*?"<>|#\[\]]/.test(path) ||
+      path
+        .split('/')
+        .some(
+          (p) =>
+            !p ||
+            p.startsWith('.') ||
+            p !== p.trim() ||
+            p.endsWith('.') ||
+            /^(runtime|vault|__pycache__|node_modules)$/i.test(p)
+        )
+    if (invalid || model.nodes.some((n) => n.path.toLowerCase() === path.toLowerCase())) {
+      el.querySelector('.form-error').textContent = invalid
+        ? '请输入有效的笔记名和相对目录。'
+        : '同名笔记已存在，请更换名称。'
+      return
+    }
+    el.close()
+    edit({ path, body: '' })
+  }
+}
+function search() {
+  popup(
+    '搜索笔记',
+    `<input id="query" autofocus autocomplete="off" maxlength="150" aria-label="检索词" placeholder="输入标题或正文关键词">
+    <div class="results" id="matches"></div>`
+  )
+  const box = $('query'),
+    matches = $('matches')
+  let timer
+  const fill = (rows) => {
+    matches.innerHTML = rows.join('') || '<p class="empty">没有匹配的笔记</p>'
+  }
+  fill(model.latest.slice(0, 8).map((n) => row(n)))
+  box.oninput = () => {
+    clearTimeout(timer)
+    const text = box.value.trim()
+    timer = setTimeout(async () => {
+      if (!text) return fill(model.latest.slice(0, 8).map((n) => row(n)))
+      try {
+        const hits = await api('search', { text })
+        if (box.value.trim() !== text) return
+        fill(
+          hits
+            .filter((h) => model.byId.has(h.id))
+            .map((h) => row(model.byId.get(h.id), h.path + ' · ' + h.summary))
+        )
+      } catch (e) {
+        matches.textContent = e.message
+      }
+    }, 140)
+  }
+  box.onkeydown = (e) => {
+    if (e.key === 'Enter') matches.querySelector('button')?.click()
+  }
+}
+
+const actions = {
+  menu: () =>
+    document.body.classList.toggle(matchMedia('(max-width: 1000px)').matches ? 'drawer' : 'fold'),
+  refresh: async () => {
+    await sync(true)
+    if (!error) toast('已刷新工作目录')
+  },
+  home: () => go('home'),
+  library: () => go('library'),
+  issues: () => go('issues'),
+  graph: () => go('graph'),
+  back: () => (history.state?.inside ? history.back() : go('home')),
+  next: () => {
+    theme++
+    document.querySelector('.topic').outerHTML = direction()
+  },
+  topic: showTopic,
+  search,
+  new: newNote,
+  edit: () => current && edit(current),
+  recent: () =>
+    popup(
+      '最近阅读',
+      recent
+        .map((id) => model.byId.get(id))
+        .filter(Boolean)
+        .map((n) => row(n))
+        .join('')
+    ),
+  close: () => $('popup').close(),
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button,[data-note],[data-dir]')
+  if (!el) return
+  const { action, note, dir } = el.dataset
+  if (action === 'close') return actions.close()
+  if ($('editor').open) {
+    if (note) e.preventDefault()
+    return
+  }
+  if (note) {
+    e.preventDefault()
+    section = el.dataset.section || ''
+    open(note)
+  } else if (dir !== undefined) go('folder/' + encodeURIComponent(dir))
+  else if (actions[action]) actions[action]()
+})
+document.addEventListener('keydown', (e) => {
+  if ($('editor').open) return
+  if (e.key === 'Escape') document.body.classList.remove('drawer')
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    search()
+  }
+})
+window.addEventListener('hashchange', () => {
+  history.replaceState({ inside: true }, '')
+  if (!$('editor').open) render()
+})
+window.addEventListener('focus', () => sync())
+setInterval(() => {
+  if (!document.hidden) sync()
+}, 2100)
+sync()

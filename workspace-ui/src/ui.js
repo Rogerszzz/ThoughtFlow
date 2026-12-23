@@ -1,0 +1,108 @@
+import {
+  createElement,
+  Waypoints,
+  NotebookText,
+  Plus,
+  Minus,
+  Search,
+  Scan,
+  Check,
+  Network,
+  House,
+  Folder,
+  PanelLeft,
+  ChevronRight,
+  ArrowUpRight,
+  RotateCw,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Link2,
+  PencilLine,
+  X,
+  Compass,
+  ArrowLeft,
+  History,
+  RefreshCw,
+  Unlink,
+  Sigma,
+  Download,
+  FileDiff,
+} from 'lucide'
+
+const icons = {
+  Waypoints,
+  NotebookText,
+  Plus,
+  Minus,
+  Search,
+  Scan,
+  Check,
+  Network,
+  House,
+  Folder,
+  PanelLeft,
+  ChevronRight,
+  ArrowUpRight,
+  RotateCw,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Link2,
+  PencilLine,
+  X,
+  Compass,
+  ArrowLeft,
+  History,
+  RefreshCw,
+  Unlink,
+  Sigma,
+  Download,
+  FileDiff,
+}
+const cache = {}
+export const icon = (name) => (cache[name] ??= createElement(icons[name]).outerHTML)
+export const $ = (id) => document.getElementById(id)
+export const esc = (text) =>
+  String(text ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  )
+export const btn = (action, symbol, title, label = '', cls = 'plain') =>
+  `<button class="${cls}" data-action="${action}" title="${title}" aria-label="${title}">${symbol ? icon(symbol) : ''}${label}</button>`
+
+let timer
+export function toast(message) {
+  $('toast').textContent = message
+  $('toast').hidden = false
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    $('toast').hidden = true
+  }, 3600)
+}
+
+export function popup(title, content, wide = false) {
+  const dialog = $('popup')
+  dialog.className = wide ? 'wide' : ''
+  dialog.innerHTML = `<header><h2 id="popup-title">${esc(title)}</h2>${btn('close', 'X', '关闭')}</header>
+    <section>${content}</section>`
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+  return dialog
+}
+
+export async function api(action, payload = {}) {
+  let response
+  try {
+    response = await fetch('/v2/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-ThoughtFlow': 'local' },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw Error('无法连接本地工作区，请检查服务后重试')
+  }
+  const result = await response.json()
+  if (!response.ok) throw Object.assign(Error(result.error || '操作失败'), { status: response.status })
+  return result
+}

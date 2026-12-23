@@ -1,0 +1,28 @@
+{
+  "name": "thoughtflow-workspace-ui",
+  "version": "0.2.0-dev",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node test/browser.mjs"
+  },
+  "dependencies": {
+    "@vscode/markdown-it-katex": "1.1.2",
+    "d3-force": "3.0.0",
+    "diff": "8.0.4",
+    "dompurify": "3.5.2",
+    "katex": "0.16.47",
+    "lucide": "0.468.0",
+    "markdown-it": "14.4.0",
+    "vditor": "4.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.55.1"
+  }
+}

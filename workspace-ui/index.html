@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#104e46">
+  <title>ThoughtFlow · 个人知识库</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/vendor/katex.css" id="vditorKatexStyle">
+  <link rel="stylesheet" href="/vendor/vditor.css">
+  <link rel="stylesheet" href="/vendor/light.css" id="vditorContentTheme">
+  <link rel="stylesheet" href="/vendor/dist/js/highlight.js/styles/github.min.css" id="vditorHljsStyle">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js" id="vditorKatexScript"></script>
+  <script defer src="/vendor/mhchem.js" id="vditorKatexChemScript"></script>
+</head>
+<body>
+  <aside id="rail"></aside>
+  <button id="shade" aria-label="关闭侧栏" data-action="menu"></button>
+  <div id="shell">
+    <header id="topbar"></header>
+    <div id="notice" role="status" hidden></div>
+    <main id="main"><div class="empty">正在读取知识库…</div></main>
+  </div>
+  <dialog id="editor" aria-label="编辑 Markdown"></dialog>
+  <dialog id="popup" aria-labelledby="popup-title"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

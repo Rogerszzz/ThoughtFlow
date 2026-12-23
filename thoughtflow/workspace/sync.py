@@ -118,6 +118,31 @@ class Workspace:
         self._sync(None, edit)
         return self.read_note(note_id)
 
+    @property
+    def indexed_stamps(self):
+        return {p: entry[0] for p, entry in self._cache.items()}
+
+    def create_note(self, path, body):
+        """Create only on explicit save. Never replace a path supplied by the editor."""
+        _validate(self.store.root)
+        files.new_path(path)
+        check(isinstance(body, str) and "\0" not in body, "请填写有效的 Markdown 正文")
+        check(not any(links.key(path) == links.key(p) for p in self._cache),
+              "已经存在同名笔记，请更换笔记名", 409)
+        check(files.inventory(self.folder) == self.indexed_stamps, "目录已变化，请先刷新", 409)
+        # Don't let a newly created file run into the lost-ID guard after writing.
+        active = {oid for _, oid, _ in self._cache.values()}
+        with self.store.tx() as tx:
+            for row in tx.all("SELECT id FROM idx.heads WHERE kind='note'"):
+                if row["id"] not in active:
+                    check(_prior(tx, row["id"])["path"] != path,
+                          "该路径有已移除的历史笔记，请使用新名称", 409)
+        seed = files.parse(b"")
+        data = (seed.prefix + body.replace("\r\n", "\n")).encode()
+        files.create(self.folder, path, data)
+        self.scan()
+        return self.read_note(seed.id)
+
     def _prepare(self, stamps, edit):
         # Validate the whole batch before writing IDs, including duplicate copies
         # at different paths. Cached entries contain no document bodies.
@@ -235,7 +260,7 @@ class Workspace:
                 current = files.inventory(self.folder)
                 if current != synced and current == observed:
                     result = self.scan(current)
-                    synced = {p: cached[0] for p, cached in self._cache.items()}
+                    synced = self.indexed_stamps
                     last_error = None
                     emit(result)
                 observed = current

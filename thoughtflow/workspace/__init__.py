@@ -10,6 +10,9 @@ def add_commands(sub):
     parser = sub.add_parser("workspace", help="0.2 实验功能，使用独立 Markdown 工作目录")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("init", help="在新的测试目录创建知识库")
+    web = actions.add_parser("serve", help="启动知识首页、Markdown 编辑器和目录监听")
+    web.add_argument("--port", type=int, default=17839)
+    web.add_argument("--no-browser", action="store_true")
     actions.add_parser("scan", help="扫描 knowledge 目录并补充缺失的笔记 ID")
     watch = actions.add_parser("watch", help="前台监听文件变化，按 Ctrl+C 退出")
     watch.add_argument("--interval", type=float, default=1.0, help="轮询间隔（秒）")
@@ -44,7 +47,10 @@ def run(opts):
     else:
         from ..server import owner
         with owner(ws.store):
-            if opts.action == "scan":
+            if opts.action == "serve":
+                from .web import serve
+                serve(ws, opts.port, not opts.no_browser)
+            elif opts.action == "scan":
                 stamps = files.inventory(ws.folder)
                 time.sleep(0.2)
                 check(files.inventory(ws.folder) == stamps, "目录仍在变化，请稍后重试", 409)

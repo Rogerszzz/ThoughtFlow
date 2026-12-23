@@ -1,6 +1,6 @@
 # ThoughtFlow
 
-> **0.2 开发分支**　[用独立目录试用 Markdown 笔记与链接图谱](docs/WORKSPACE.md)。当前提供本地命令行和 Python 编辑接口。请用笔记副本验证，新功能尚未接入网页。下文保留 0.1.4 的使用说明。
+> **0.2 开发分支**　[启动新版知识首页和 Vditor 编辑器](docs/WORKSPACE.md)。用 `workspace serve` 打开本机独立测试库，网页和 VS Code 读写同一份 Markdown。下文的 `serve`、安装脚本和部署说明仍适用于 0.1.4。
 
 个人学习与研究工作台 · 0.1.4 单用户开发版 · 2026-12-22
 

@@ -1,0 +1,81 @@
+import MarkdownIt from 'markdown-it'
+import math from '@vscode/markdown-it-katex'
+import katex from 'katex'
+import DOMPurify from 'dompurify'
+import { esc } from './ui.js'
+
+window.katex = katex
+const md = new MarkdownIt({ html: false, linkify: false, typographer: false })
+md.use(math.default || math, {
+  katex,
+  throwOnError: false,
+  trust: false,
+  maxExpand: 1000,
+  maxSize: 25,
+  enableFencedBlocks: true,
+  output: 'htmlAndMathml',
+})
+
+md.inline.ruler.before('link', 'wiki', (state, silent) => {
+  if (state.linkLevel || !state.src.startsWith('[[', state.pos)) return false
+  const match = /^\[\[([^\[\]\n|#]+)(?:#([^\[\]\n|]*))?(?:\|([^\[\]\n]*))?\]\]/.exec(
+    state.src.slice(state.pos)
+  )
+  if (!match) return false
+  if (!silent) {
+    const token = state.push('wiki', '', 0)
+    token.meta = {
+      path: match[1].trim(),
+      label: match[3] || match[1],
+      heading: match[2] || '',
+      embed: state.src[state.pos - 1] === '!',
+    }
+  }
+  state.pos += match[0].length
+  return true
+})
+
+function link(env, syntax, path, fragment = '') {
+  const target = env.links.get(syntax + ':' + path)
+  if (!target) return `<a class="unresolved" title="没有唯一匹配的笔记 · ${esc(path)}">`
+  return `<a class="internal" href="#note/${target}" data-note="${target}" data-section="${esc(fragment)}">`
+}
+
+md.renderer.rules.wiki = (tokens, i, opts, env) => {
+  const { path, label, heading, embed } = tokens[i].meta
+  return embed ? esc(label) : link(env, 'wiki', path, heading) + esc(label) + '</a>'
+}
+md.renderer.rules.link_open = (tokens, i, opts, env) => {
+  const url = tokens[i].attrGet('href') || ''
+  if (/^https?:\/\//i.test(url))
+    return `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">`
+  try {
+    const [name, anchor] = url.split('#')
+    if (!name && anchor)
+      return `<a href="#note/${env.id}" data-note="${env.id}" data-section="${esc(decodeURIComponent(anchor))}">`
+    return link(
+      env,
+      'markdown',
+      decodeURIComponent(name.split('?')[0]),
+      decodeURIComponent(anchor || '')
+    )
+  } catch {
+    return '<a class="unresolved">'
+  }
+}
+// Images and embeds should never silently transmit a private note's contents.
+md.renderer.rules.image = (tokens, i) =>
+  `<span class="muted">[图片 · ${esc(tokens[i].content || '附件')}]</span>`
+
+export function renderMarkdown(body, node = {}) {
+  const links = new Map((node.links || []).map((r) => [r.syntax + ':' + r.destination, r.target]))
+  try {
+    const html = md.render(body, { links, id: node.id || '' })
+    return DOMPurify.sanitize(html, {
+      ADD_ATTR: ['target'],
+      FORBID_TAGS: ['form', 'iframe', 'img', 'video', 'audio'],
+    })
+  } catch {
+    return '<pre>' + esc(body) + '</pre>'
+  }
+}

@@ -15,3 +15,6 @@ __pycache__/
 *.zip
 !web/kernel/python_stdlib.zip
 .DS_Store
+
+/workspace-ui/node_modules/
+/workspace-ui/dist/

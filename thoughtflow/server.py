@@ -46,6 +46,8 @@ def check_post(path,headers,origins):
 
 
 class Handler(BaseHTTPRequestHandler):
+    web_headers = WEB_HEADERS
+
     def log_message(self,*args):
         pass
 
@@ -54,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type',typ)
         self.send_header('Content-Length',str(len(raw)))
-        for name,value in WEB_HEADERS.items():
+        for name,value in self.web_headers.items():
             self.send_header(name,value)
         self.end_headers()
         self.wfile.write(raw)

@@ -1,26 +1,40 @@
-# ThoughtFlow 0.2 · 在 VS Code 里写笔记
+# ThoughtFlow 0.2 · 网页和 VS Code 共用实体笔记
 
-此开发分支先打通实体 Markdown、版本记录、检索和链接图谱。运行在本机，命令不启动网页、模型或外部服务。请用独立目录和笔记副本，扫描会为缺少 ID 的文件补写 YAML 文件头。0.1.4 已有库、已有授权和预览数据暂不迁入。
+新版首页、Vditor、全文检索与目录监听使用同一套本地工作区。请先用独立目录和笔记副本试验。首次扫描会给缺少 ID 的笔记补写 YAML 文件头。此分支不自动接管 0.1.4 的数据，也不导入旧预览保存在浏览器中的示例。
 
-## 试一次从新建到改名
+## 本机启动
 
-在工程根目录使用 Python 3.12 和带 FTS5 的 SQLite。建议使用独立虚拟环境。以下命令适用于 Bash 和 PowerShell，Windows 也可以把 `python` 换成 `py -3.12`。
+在 `develop/0.2` 工程根目录使用 Python 3.12、带 FTS5 的 SQLite 和 Node.js 20+。建议使用独立的 Python 虚拟环境。以下命令适用于 Bash 和 PowerShell，Windows 也可以把 `python` 换成 `py -3.12`。
 
 ```sh
 python -m pip install -r requirements-workspace.txt
+npm --prefix workspace-ui ci
+npm --prefix workspace-ui run build
 python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace init
-python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace watch
+python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace serve
 ```
 
-`init` 只执行一次。`--root` 必须显式传入，选程序目录之外的新目录或空目录。`watch` 在前台运行，按 Ctrl+C 退出。也可以停掉监听后手动执行 `workspace scan`。
+- `init` 只运行一次。已有上一阶段的 0.2 工作区时，跳过这一步，沿用它的 `--root`。新建时使用程序目录之外的新目录或空目录。不要指定 0.1 的库。
+- 再次使用只需最后一行。默认打开 [本机首页](http://127.0.0.1:17839/)，可以加 `--no-browser` 或 `--port 17840`。此命令只监听本机回环地址，不启动旧工作台、AI、Notebook 或 MCP。只在可信的单人环境使用，不要转发到公网。
+- 前端资源按锁文件构建到 `workspace-ui/dist/`。浏览器从本机加载编辑器、KaTeX、公式字体和图标，编辑时不依赖 CDN。修改网页源码后重新构建并重启。依赖版本变化时先执行 `npm ci`。
+- `workspace serve` 内置文件监听，窗口关闭后只要进程仍在就会继续扫描。按 Ctrl+C 退出。该进程独占工作区写入锁，不要同时启动 `workspace watch` 或 `workspace scan`。仍可正常用 VS Code 编辑 `knowledge/`。
 
-1. 用 VS Code 打开 `init` 输出的 `knowledge` 目录。新建 `输入整形.md`，写下“固有频率估计偏差对抑振效果的影响”。保存后等待监听器输出 `written_ids` 为 1。
-2. 新建 `四阶 S 形轨迹.md`，写入 `参见 [[输入整形]]`。在第二个终端里运行下面的检索和图谱命令。能看到两个节点、一条从轨迹指向输入整形的边。
-3. 移动并改名为 `系统动力学/输入整形技术.md`。再次查看图谱。目标 ID 不变，`issues` 中有一条 `moved` 建议。把 `四阶 S 形轨迹.md` 中的 `[[输入整形]]` 改为 `[[输入整形技术]]`，保存后建议消失。
-4. 删除这条引用。两篇笔记仍可搜索，图谱中这条边消失。停止监听后修改一篇，再启动监听，第一次扫描会识别离线变化。
+## 在两个编辑器中验证
+
+1. 在网页点「新建笔记」，标题填「输入整形」，目录填「系统动力学」。在编辑器输入文字、行内公式或独立公式。点击「保存到文件」后，用 VS Code 打开 `knowledge/系统动力学/输入整形.md`。新笔记在保存前不会创建文件或目录。
+2. 在 VS Code 新建 `knowledge/四阶 S 形轨迹.md` 并写入 `参见 [[输入整形]]`。稳定保存几秒后，查看首页的两个节点和一条连线。可手动刷新目录。拖动背景平移，滚轮、双指或加减按钮缩放。单击节点阅读原文，查看局部图、反向链接和文中引用。返回后保留当前页面会话的图谱视角。
+3. 在网页打开「编辑笔记」。可用 Vditor 即时渲染，点击公式修改 LaTeX，或切到「源码」对照预览。「双链」可检索并插入另一篇笔记。「查看改动」对照打开时的正文。按 Ctrl+S 或点击保存，回到 VS Code 检查同一路径的文件。
+4. 在网页留一份未保存的改动，再从 VS Code 保存不同内容。网页保存时会拒绝过期版本。选择「下载草稿」或「手动合并」，对照磁盘原文和草稿。确认合并只把结果带回编辑器。再次保存前仍会校验版本。未保存的草稿只在当前页面内，刷新或关闭前请保存或下载。
+5. 用 VS Code 把目标重命名为 `输入整形技术.md`。打开「链接检查」，核对旧引用和新目标。能唯一识别时网页继续跳到原 ID，其他文件的原文暂不自动改写。在引用方把链接改为 `[[输入整形技术]]` 并保存，待核对项随之消失。
+
+首页的「研究方向」从现有笔记和阅读记录挑选关联主题，尚未接入 AI 导师。「最近阅读」以笔记永久 ID 记录在 `runtime/workspace-recent.json`，只保留最近 50 项。最近更新单独标出。首页按笔记对合并双向连线，命令行保留方向。大图优先显示关联数最多的 420 篇，仍可搜索其他笔记。图片和嵌入附件暂以文字占位，含特殊 HTML 或很长的正文使用源码模式。即时渲染可能规范化部分 Markdown，建议保存前查看改动。
+
+## 只用命令行
+
+不使用网页时可跳过 Node.js 和前端构建。首次初始化后，使用 `workspace watch` 持续监听，或手动运行一次 `workspace scan`。在另一个终端检索、查看图谱。
 
 ```sh
-python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace search "固有频率"
+python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace search "输入整形"
 python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace graph
 ```
 
@@ -56,8 +70,14 @@ python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace graph
 
 `thoughtflow.workspace.sync.Workspace` 提供本地 Python 接口。单写入进程调用 `scan()` 后，从 `graph()["nodes"]` 取笔记 ID。`read_note(id)` 返回路径、版本和使用 LF 的正文。`save_note(id, base=rev, body=text)` 校验基础版本、磁盘摘要与 ID，保存到同一个文件并更新图谱。文件头不参与正文编辑。混合换行的笔记允许逐行改字，增删行需先在外部编辑器完成。遇到状态码 409，调用方应保留草稿，刷新后对照差异。
 
+在仓库根目录运行下列验证。浏览器测试会创建独立临时库并在结束后清理。首次使用 Playwright 时先安装 Chromium，或用环境变量 `CHROMIUM` 指定本机 Chromium 可执行文件。可用 `PYTHON` 指定已安装依赖的 Python 解释器。
+
 ```sh
-python -m unittest discover -s tests -p "test_workspace.py" -v
+python -m unittest discover -s tests -p "test_workspace*.py" -v
+cd workspace-ui
+npm test
+npx playwright install chromium
+npm run test:browser
 ```
 
-后续将接入 Vditor、网页冲突对照和引用修复确认，再处理图谱交互、导师及定时分析。旧库迁移和五万篇笔记的资源占用尚未验收。
+旧库迁移、五万篇笔记的资源占用、批量引用修复、AI 导师与定时分析仍待后续验证或开发。

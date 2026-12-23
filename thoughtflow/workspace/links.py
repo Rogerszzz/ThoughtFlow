@@ -102,7 +102,10 @@ def graph(notes: dict) -> dict:
     nodes, issues, edges = [], [], set()
     for source, note in sorted(notes.items(), key=lambda item: item[1]["path"]):
         origin = note["path"]
-        nodes.append({"id": source, "path": origin, "rev": note["rev"]})
+        # Share exact destinations with the reader. Re-resolving from filenames
+        # in JavaScript would lose aliases after moves and could mislink namesakes.
+        resolved = []
+        nodes.append({"id": source, "path": origin, "rev": note["rev"], "links": resolved})
         for kind, dest in note["refs"]:
             active = _find(current, origin, kind, dest)
             possible = set(_find(history, origin, kind, dest))
@@ -115,6 +118,7 @@ def graph(notes: dict) -> dict:
                                    candidates=sorted(notes[n]["path"] for n in possible)))
                 continue
             target = next(iter(possible))
+            resolved.append({"syntax": kind, "destination": dest, "target": target})
             if source != target:
                 edges.add((source, target))
             if target not in active:

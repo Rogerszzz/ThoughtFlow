@@ -11,6 +11,7 @@ import yaml
 from ..store import Error, check, digest, uid, VALID_ID
 
 MAX_BYTES = 16 * 1024 * 1024
+SKIP_DIRS = {"node_modules", "__pycache__", "vault", "runtime"}
 ARCHIVE = re.compile(r"\d{6,}-[0-9a-f]{12}\.md", re.I)
 OPEN = re.compile(r"---[ \t]*(?:\r?\n|\Z)")
 CLOSE = re.compile(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.M)
@@ -132,7 +133,7 @@ def inventory(folder: Path) -> dict[str, tuple]:
                 if _redirected(info):
                     continue
                 if stat.S_ISDIR(info.st_mode):
-                    if entry.name.lower() not in {"node_modules", "__pycache__", "vault", "runtime"}:
+                    if entry.name.lower() not in SKIP_DIRS:
                         pending.append(Path(entry.path))
                 elif (stat.S_ISREG(info.st_mode) and entry.name.lower().endswith(".md")
                       and not ARCHIVE.fullmatch(entry.name)):
@@ -140,6 +141,45 @@ def inventory(folder: Path) -> dict[str, tuple]:
                     check(info.st_nlink == 1, f"{path} 存在硬链接，已停止扫描")
                     result[path] = stamp_of(info)
     return result
+
+
+def new_path(relative: str) -> list[str]:
+    """Check portable paths before creating any directories."""
+    check(isinstance(relative, str) and relative.lower().endswith(".md")
+          and len(relative) <= 1024, "请输入以 .md 结尾的笔记路径")
+    parts = relative.split("/")
+    for part in parts:
+        check(part and len(part.encode()) <= 255 and not part.startswith(".")
+              and part == part.strip() and not part.endswith(".")
+              and not re.search(r'[\x00-\x1f\\:*?"<>|#\[\]]', part)
+              and not re.fullmatch(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])",
+                                   part.split(".")[0].strip(), re.I)
+              and part.casefold() not in SKIP_DIRS, "目录或笔记名无效，请检查路径")
+    check(not ARCHIVE.fullmatch(parts[-1]) and 0 < len(parts[-1][:-3].strip()) <= 250,
+          "笔记名为空、过长或与历史文件格式冲突")
+    return parts
+
+
+def create(folder: Path, relative: str, data: bytes) -> None:
+    parts = new_path(relative)
+    check(len(data) <= MAX_BYTES, "笔记超过 16 MiB")
+    parent = folder
+    for component in [None, *parts[:-1]]:
+        if component:
+            parent = parent / component
+            try:
+                parent.mkdir()
+            except FileExistsError:
+                pass
+        check(not _redirected(parent.lstat()) and parent.resolve() == parent and parent.is_dir(),
+              "保存路径包含链接或非目录项", 409)
+    try:
+        with (parent / parts[-1]).open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError as error:
+        raise Error("已经存在同名文件，请更换笔记名", 409) from error
 
 
 def checked_path(folder: Path, relative: str) -> Path:
