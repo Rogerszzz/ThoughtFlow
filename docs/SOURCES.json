@@ -11,7 +11,7 @@
     "scripts/verify.py",
     "examples/demo_model.py"
   ],
-  "service": ["install", "start", "stop", "status", "upgrade", "rollback", "backup"],
+  "service": ["install", "start", "stop", "status", "upgrade", "rollback", "backup", "cleanup"],
   "cli": [
     "init",
     "demo",

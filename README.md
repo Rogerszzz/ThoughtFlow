@@ -27,7 +27,7 @@ python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
 
 在已检出的 Git 仓库里，使用能访问 systemd 用户管理器的普通用户运行 `./install.sh`。安装前先看[用户服务与升级](docs/SERVICE.md)。默认工作区为 `~/data/thoughtflow-02`。希望继续使用前台个人库时，停止前台进程并在首次安装时指定 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。
 
-安装后，`./start.sh`、`./stop.sh` 和 `./status.sh` 管理用户服务。`./backup.sh` 创建离线副本，`./upgrade.sh` 按需获取并验证新版，`./rollback.sh` 恢复上一版应用。每日备份可选，默认关闭。提交代码不会触发部署。
+安装后，`./start.sh`、`./stop.sh` 和 `./status.sh` 管理用户服务。`./backup.sh` 创建离线副本，`./upgrade.sh` 按需获取并验证新版，`./rollback.sh` 恢复上一版应用。每日备份可选，默认关闭。成功备份、升级或回滚后自动清理旧版本和过期副本。用 `./cleanup.sh` 预览，详见[保留规则](docs/SERVICE.md#本地自动清理)。提交代码不会触发部署。
 
 ## 能做什么
 

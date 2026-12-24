@@ -12,6 +12,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 
 from scripts import releases as rel
+from scripts import retention
 from scripts.service import Service, SERVICE, atomic, require, systemctl
 
 INSTANCE = "instance.json"
@@ -31,7 +32,7 @@ def operation(config):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise RuntimeError("已有安装、备份或升级操作正在执行") from exc
+            raise RuntimeError("已有安装、备份、升级或清理操作正在执行") from exc
         yield
 
 
@@ -105,6 +106,7 @@ class Installation:
         dest = self.backups / f"{stamp}-{purpose}-{release.name[:12]}"
         rel.copy(release, self.data, dest)
         rel.validate_data(dest, self.info["vault"])
+        rel.save(dest / retention.STAMP, retention.receipt(dest, purpose, release.name, self.info["vault"]))
         print(f"备份已校验 · {dest}", flush=True)
         return dest
 
@@ -160,6 +162,7 @@ class Installation:
               + ("通过" if healthy else "失败" if running else "未运行"))
         print(f"工作区 {self.data}\n备份目录 {self.backups}")
         print("每日备份 " + ((self.info["daily"] + " 北京时间") if self.info["daily"] else "未启用"))
+        print("自动清理 " + retention.SUMMARY)
         require(not self.journal.exists(), "维护操作中断，请运行 ./rollback.sh 恢复")
         require(props["ActiveState"] == "inactive" or healthy, "服务尚未就绪")
 
@@ -221,6 +224,12 @@ class Installation:
             raise
         if target:
             print(f"版本已切换 · {target.name}" + ("" if active else " · 保持停止，启动时检查健康状态"))
+        # Keep cleanup outside the activation transaction. A pruning failure must
+        # never undo a successful switch or mark a verified backup as failed.
+        try:
+            retention.cleanup(self, apply=True, automatic=True)
+        except Exception as exc:
+            print(f"维护已成功，自动清理未完成 · {exc}", file=sys.stderr)
 
     def dispatch(self, args):
         cmd = args.command
@@ -234,6 +243,9 @@ class Installation:
         if self.journal.exists():
             require(cmd == "rollback", "维护操作中断，请先运行 ./rollback.sh 恢复")
             self.recover()
+            return
+        if cmd == "cleanup":
+            retention.cleanup(self, apply=args.apply)
             return
         if cmd == "backup" and (args.daily or args.disable_daily):
             self.timer(args.daily)
@@ -270,6 +282,9 @@ def parser():
     backup.add_argument("--daily", metavar="HH:MM", help="开启每日离线备份，北京时间")
     backup.add_argument("--disable-daily", action="store_true", help="停用定时器")
     backup.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
+    group = commands.add_parser("cleanup", description="预览本地清理计划，默认不删除").add_mutually_exclusive_group()
+    group.add_argument("--dry-run", action="store_true", help="只预览保留与删除清单（默认）")
+    group.add_argument("--apply", action="store_true", help="根据当前保留规则执行清理")
     return p
 
 

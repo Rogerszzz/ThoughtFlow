@@ -158,6 +158,19 @@ def exercise(tmp, mgr):
     assert mgr.child.pid == pid
     run("./install.sh", "--port", "18000" if port != 18000 else "18001", fails=True)
     run("./rollback.sh", fails=True)
+    # Seed snapshots in the layout of the first 0.2 service release, before receipts.
+    initial, = backups.glob("*-install-*")
+    def prior(name):
+        saved = backups / f"{name}-{first[:12]}"
+        shutil.copytree(initial, saved)
+        (saved / ".thoughtflow-backup.json").unlink()
+        return saved
+    manual = prior("20010101T000000.000000Z-manual")
+    aged = prior("20010102T000000.000000Z-daily")
+    latest = prior("20010103T000000.000000Z-daily")
+    assert str(aged) in run("./cleanup.sh") and aged.is_dir()
+    run("./cleanup.sh", "--apply")
+    assert not aged.exists() and latest.is_dir() and mgr.child.pid == pid
     run("./backup.sh", "--daily", "03:30")
     assert TIMER in mgr.enabled
     if shutil.which("systemd-analyze"):
@@ -165,7 +178,8 @@ def exercise(tmp, mgr):
         print("systemd unit syntax OK", flush=True)
     job = mgr.units / "thoughtflow-02-backup.service"
     job_config = dict(line.split("=", 1) for line in job.read_text().splitlines() if "=" in line)
-    run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
+    result = run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
+    assert "已删除" in result and not latest.exists() and manual.is_dir() and initial.is_dir()
     assert mgr.active() and len(list(backups.glob("*-daily-*"))) == 1
     run("./backup.sh", "--disable-daily")
     assert TIMER not in mgr.enabled
@@ -199,7 +213,9 @@ def exercise(tmp, mgr):
     run("./start.sh")
     assert mgr.active() and note.read_bytes() == after
     run("./stop.sh")
-    print("PASS install, timer, backups, remote upgrade, failed health, recovery and rollback", flush=True)
+    assert manual.is_dir() and initial.is_dir()
+    print("PASS install, retention, timer, backups, remote upgrade, failed health, recovery and rollback",
+          flush=True)
 
 
 if __name__ == "__main__":
