@@ -4,6 +4,7 @@ import { exerciseImages } from './images.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
 import { exerciseCredentials, exerciseSettings } from './settings.mjs'
+import { exerciseTrash } from './trash.mjs'
 import { chromium } from 'playwright'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -298,6 +299,7 @@ try {
   await click('关闭')
   assert.equal(await disk(), external + '\r\n保留网页草稿')
   await exerciseReviews(p, url, folder)
+  await exerciseTrash(p, folder)
   await exerciseRemote(p, url)
   await exerciseCatalog(p, folder)
   await exerciseSettings(p, url)

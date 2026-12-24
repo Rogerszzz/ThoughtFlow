@@ -9,6 +9,7 @@ import { graphControls } from './refresh.js'
 import { renderMarkdown } from './markdown.js'
 import { watchImages, imageSource } from './images.js'
 import { openEditor, notifyEdit } from './editor.js'
+import { trashDesk } from './trash.js'
 
 let model,
   token,
@@ -29,6 +30,7 @@ let revision = 0,
   running
 const mentor = advisor(() => sync(false, true), go)
 const refreshGraph = graphControls(mentor, sync)
+const trash = trashDesk(() => sync(false, true), go)
 const reviews = reviewDesk(
   () => sync(false, true),
   () => render(true)
@@ -224,8 +226,14 @@ function library() {
     <p>以下结果来自最近一次图谱刷新。点击条目核对原文并调整链接。${btn('graph-start', 'RefreshCw', '立即刷新图谱', '刷新图谱')}</p>
     ${pager}
     ${issueList(batch) || '<div class="empty">当前没有需要核对的引用。</div>'}</section>`
-  return `<section class="listing panel"><header><h1>${esc(dir === null ? '全部笔记' : dir || '根目录')}</h1>
-    <small>最近更新 · 共 ${notes.length} 篇</small></header>
+  const tools = dir === null
+    ? btn('manage-folders', 'Folder', '管理文件夹', '管理文件夹') + btn('trash', 'Trash2', '回收站', '回收站')
+    : dir && !/^attachments(\/|$)/i.test(dir)
+      ? btn('delete-folder', 'Trash2', '删除文件夹', '删除文件夹', 'plain trash-danger')
+      : ''
+  return `<section class="listing panel"><header class="library-head"><div><h1>${esc(dir === null ? '全部笔记' : dir || '根目录')}</h1>
+    <small>最近更新 · ${dir === null ? '共' : '当前目录'} ${notes.length} 篇</small></div>
+    <div class="library-tools">${tools}</div></header>
     ${pager}
     ${batch.map((n) => row(n)).join('') || '<div class="empty">这个目录还没有笔记。</div>'}</section>`
 }
@@ -236,7 +244,9 @@ function article(n, doc) {
   const related = (title, list) => `<div class="links"><h3>${title}<small>${list.length}</small></h3>
     ${list.map((r) => row(r)).join('') || '<p class="muted">暂无链接</p>'}</div>`
   return `<div class="document"><section class="paper panel">
-    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}<div class="note-actions">${btn('export', 'Download', '导出含图 ZIP', '<span>导出</span>')}${btn('ask', 'Sparkles', '问这篇笔记', '问 AI')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
+    <header>${btn('back', 'ArrowLeft', '返回上一页', '<span>返回</span>')}<div class="note-actions">
+    ${btn('delete-note', 'Trash2', '删除笔记', '<span>删除</span>', 'plain trash-danger')}
+    ${btn('export', 'Download', '导出含图 ZIP', '<span>导出</span>')}${btn('ask', 'Sparkles', '问这篇笔记', '<span>问 AI</span>')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
     <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 修订 ${revisionLabel(doc.rev)}</div>
     <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, doc) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
     <aside class="stack">${mapPanel(model, n)}
@@ -526,6 +536,10 @@ document.addEventListener('error', (e) => {
 
 const actions = {
   export: exportNote,
+  'delete-note': () => current && trash.preview({ kind: 'note', id: current.id, base: current.rev }),
+  'delete-folder': () => page() === 'folder' && decodeDir() && trash.preview({ kind: 'folder', path: decodeDir() }),
+  'manage-folders': trash.folders,
+  trash: trash.list,
   menu: () =>
     document.body.classList.toggle(matchMedia('(max-width: 1000px)').matches ? 'drawer' : 'fold'),
   refresh: async () => {

@@ -20,6 +20,7 @@ from .oauth import Authorization
 from .graph import Graph
 from .mentor import Mentor
 from .review import Reviews
+from .trash import Trash
 
 DIST = Path(__file__).resolve().parents[2] / "workspace-ui" / "dist"
 
@@ -48,6 +49,7 @@ class WorkspaceApp:
         self.graph = Graph(self)
         self.ws.on_change = self._changed
         self.reviews = Reviews(self)
+        self.trash = Trash(self)
         self.authorization = Authorization(self.ws.store)
         self.gateway = mcp_api.Gateway(self)
 
@@ -134,6 +136,8 @@ class WorkspaceApp:
                     state["mentorToken"] = self.mentor.token
                 return state
             check(self.synced is not None, self.last_error or "请等待目录扫描", 409)
+            if name.startswith("trash/"):
+                return self.trash.call(name[6:], payload)
             if name == "images/upload":
                 return images.upload(self.ws.folder, payload)
             if name == "search":

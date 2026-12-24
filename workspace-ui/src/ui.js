@@ -35,6 +35,8 @@ import {
   Download,
   FileDiff,
   Inbox,
+  Trash2,
+  RotateCcw,
 } from 'lucide'
 
 const icons = {
@@ -73,6 +75,8 @@ const icons = {
   Download,
   FileDiff,
   Inbox,
+  Trash2,
+  RotateCcw,
 }
 const cache = {}
 export const icon = (name) => (cache[name] ??= createElement(icons[name]).outerHTML)
