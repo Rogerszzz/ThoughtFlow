@@ -48,9 +48,40 @@ export async function exerciseReviews(page, url, folder) {
     return result.structuredContent
   }
   const reason = '核对实验口径'
+  const source = 'if (q < 2 && enabled) {\n    measure(q); // ' + 'long line '.repeat(14) + '\n}\n'
+  const example = '调用 `measure(q)`。\n\n```cpp\n' + source + '```'
+  const checkCode = async () => {
+    const prose = sel('.rv-dialog .prose')
+    const block = prose.locator('pre > code')
+    await block.waitFor()
+    assert.equal(await block.textContent(), source)
+    const style = await block.evaluate((el) => {
+      const code = getComputedStyle(el)
+      const pre = getComputedStyle(el.parentElement)
+      return {
+        background: code.backgroundColor,
+        inheritsColor: code.color === pre.color,
+        padding: code.padding,
+        selectable: !['none', 'all'].includes(code.userSelect),
+        whiteSpace: code.whiteSpace,
+      }
+    })
+    assert.deepEqual(style, {
+      background: 'rgba(0, 0, 0, 0)',
+      inheritsColor: true,
+      padding: '0px',
+      selectable: true,
+      whiteSpace: 'pre',
+    })
+    const inline = prose.locator('p > code')
+    assert.equal(await inline.textContent(), 'measure(q)')
+    assert.notEqual(await inline.evaluate((el) => getComputedStyle(el).userSelect), 'all')
+    assert.ok(await sel('#popup').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    assert.ok(await prose.locator('pre').evaluate((el) => el.scrollWidth > el.clientWidth))
+  }
   await tool('propose_note', {
     path: '振动/模态响应.md',
-    content: '## 实验\n\n$Q=1$\\n<script>throw Error(1)</script>',
+    content: '## 实验\n\n$Q=1$\n<script>throw Error(1)</script>\n\n' + example,
     reason,
     question: '哪个模态？',
     source: '测试来源',
@@ -60,18 +91,22 @@ export async function exerciseReviews(page, url, folder) {
   await inspect('模态响应')
   await sel('#rv-content .katex').first().waitFor()
   assert.equal(await sel('#rv-content script').count(), 0)
+  await checkCode()
   assert.match(await sel('.rv-dialog dl').innerText(), /哪个模态/)
   await assert.rejects(access(join(folder, '振动')))
   await sel('#rv-path').fill('振动/模态测试.md')
   await click('编辑正文')
-  await sel('#rv-body').fill('## 实验记录\n\n$Q=2$\n')
+  const edited = '## 实验记录\n\n' + example + '\n\n$Q=2$\n'
+  await sel('#rv-body').fill(edited)
   await click('对比改动')
   assert.match(await sel('#rv-content .add').innerText(), /实验记录/)
+  await click('最终预览')
+  await checkCode()
   await click('批准写入')
   await closed()
   const file = join(folder, '振动', '模态测试.md')
   const first = await readFile(file, 'utf8')
-  assert.ok(first.includes('nt_') && first.endsWith('$Q=2$\n'))
+  assert.ok(first.includes('nt_') && first.endsWith(edited))
   const { items } = await tool('search_notes', { query: '模态测试' })
   const note = items.find((n) => n.title === '模态测试')
   await tool('propose_update', { note_id: note.id, base_rev: note.rev, content: '补充观察', reason })
@@ -85,6 +120,7 @@ export async function exerciseReviews(page, url, folder) {
   assert.ok((await readFile(file, 'utf8')).endsWith('磁盘修改\n'))
   await sel('#rv-reload').click()
   await sel('#rv-confirm').waitFor()
+  await sel('#rv-content .diff details summary').click()
   assert.match(await sel('#rv-content .diff').innerText(), /磁盘修改/)
   assert.equal(await sel('.rv-dialog details textarea').inputValue(), '保留临时修改')
   await sel('#rv-confirm').check()
@@ -100,16 +136,18 @@ export async function exerciseReviews(page, url, folder) {
   await closed()
   assert.ok((await readFile(file, 'utf8')).endsWith('同一主题合并'))
   await assert.rejects(access(join(folder, '合并实验.md')))
-  await tool('propose_note', { path: '忽略.md', content: '忽略', reason })
+  await tool('propose_note', { path: '忽略.md', content: example, reason })
   await tool('propose_memory', { key: '学习顺序', content: '先物理后公式', reason })
   await page.setViewportSize({ width: 390, height: 844 })
   await inspect('忽略')
+  await checkCode()
   await sel('#rv-comment').fill('无需收录')
   await click('拒绝')
   await closed()
   await tab('rejected')
   await inspect('忽略')
   assert.match(await sel('.rv-dialog dl').innerText(), /无需收录/)
+  await checkCode()
   await click('关闭')
   await assert.rejects(access(join(folder, '忽略.md')))
   await tab('pending')
@@ -126,6 +164,9 @@ export async function exerciseReviews(page, url, folder) {
   await sel('.rv-empty').waitFor()
   assert.equal((await tool('get_memory', {})).items.length, 0)
   await tab('approved')
+  await inspect('模态响应')
+  await checkCode()
+  await click('关闭')
   await inspect('合并实验')
   await sel('.rv-dialog h3:text-is("原始建议")').waitFor()
   await click('打开当前笔记')

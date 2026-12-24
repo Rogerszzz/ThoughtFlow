@@ -215,12 +215,6 @@ nav button .rv-count,
   color: var(--brand);
   margin-bottom: 12px;
 }
-.rv-dialog code {
-  background: #f4f7f7;
-  padding: 6px;
-  border-radius: 6px;
-  user-select: all;
-}
 .rv-client {
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
