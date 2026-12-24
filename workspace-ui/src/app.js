@@ -7,6 +7,7 @@ import { indexGraph, topics, leaf, titleOf } from './model.js'
 import { mapPanel, attachMap } from './graph.js'
 import { graphControls } from './refresh.js'
 import { renderMarkdown } from './markdown.js'
+import { watchImages, imageSource } from './images.js'
 import { openEditor, notifyEdit } from './editor.js'
 
 let model,
@@ -491,14 +492,9 @@ async function exportNote() {
   if (!note || !button || button.disabled) return
   button.disabled = true
   try {
-    const url = new URL('v2/export/' + encodeURIComponent(note.id) + '.zip', document.baseURI)
-    const response = await fetch(url)
-    if (!response.ok) {
-      const info = await response.json().catch(() => ({}))
-      throw Error(info.error || '导出失败，请检查图片附件并重试')
-    }
+    const archive = await api('export', { id: note.id }, { binary: 'application/zip' })
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(await response.blob())
+    link.href = URL.createObjectURL(archive)
     link.download = titleOf(note.path) + '.zip'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 30000)
@@ -511,11 +507,13 @@ async function exportNote() {
 
 // A standalone diagram opens at a readable size without losing the note's scroll position.
 function viewImage(image) {
+  const url = imageSource(image)
+  if (!url) return toast('图片仍在加载，请稍后再试')
   const title = image.alt || '图片'
   const dialog = popup(
     title,
-    '<a class="image-full" target="_blank" rel="noopener noreferrer" href="' + esc(image.src) +
-      '"><img alt="' + esc(title) + '" src="' + esc(image.src) + '">在新标签页查看原图</a>',
+    '<a class="image-full" target="_blank" rel="noopener noreferrer" href="' + esc(url) +
+      '"><img alt="' + esc(title) + '" src="' + esc(url) + '">在新标签页查看原图</a>',
     true
   )
   dialog.classList.add('image-view')
@@ -619,6 +617,7 @@ document.addEventListener('keydown', (e) => {
     search()
   }
 })
+watchImages()
 window.addEventListener('hashchange', () => {
   if ($('popup').open) $('popup').close()
   history.replaceState({ inside: true }, '')

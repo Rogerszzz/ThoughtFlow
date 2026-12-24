@@ -3,7 +3,7 @@ import math from '@vscode/markdown-it-katex'
 import katex from 'katex'
 import DOMPurify from 'dompurify'
 import { esc } from './ui.js'
-import { imageURL } from './images.js'
+import { imageName } from './images.js'
 
 window.katex = katex
 const md = new MarkdownIt({ html: false, linkify: false, typographer: false })
@@ -66,10 +66,10 @@ md.renderer.rules.link_open = (tokens, i, opts, env) => {
 }
 // Images and embeds should never silently transmit a private note's contents.
 md.renderer.rules.image = (tokens, i, opts, env) => {
-  const url = imageURL(env.path, tokens[i].attrGet('src'))
+  const name = imageName(env.path, tokens[i].attrGet('src'))
   const label = esc(tokens[i].content || '附件')
-  if (!url) return '<span class="muted">[图片 · ' + label + ']</span>'
-  return '<img class="note-image" src="' + esc(url) + '" alt="' + label +
+  if (!name) return '<span class="muted">[图片 · ' + label + ']</span>'
+  return '<img class="note-image" data-tf-image="' + name + '" alt="' + label +
     '" loading="lazy" decoding="async" tabindex="0" role="button">'
 }
 

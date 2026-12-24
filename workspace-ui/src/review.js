@@ -180,7 +180,7 @@ export function reviewDesk(sync, redraw) {
         return
       }
       const raw = body.value
-      const node = { links: [] }
+      const node = { path: $('rv-path')?.value || d.path, links: [] }
       if (!d.blocked && !memory && raw.includes('[')) {
         content.textContent = '正在核对引用…'
         try {

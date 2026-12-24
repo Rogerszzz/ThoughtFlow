@@ -156,6 +156,15 @@ class ImageTests(unittest.TestCase):
         status, _, body = request(url + "upload", upload)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["name"], self.name)
+        for headers in ({"Origin": "https://example.invalid"}, {"X-ThoughtFlow": ""},
+                        {"Authorization": "Bearer example"}, {"Content-Type": "text/plain"}):
+            self.assertEqual(request(url + "read", {"name": self.name}, **headers)[0], 403)
+            self.assertEqual(request("/v2/export", {"id": "nt_" + "2" * 32}, **headers)[0], 403)
+        self.assertEqual(request(url + "read", {"name": "../" + self.name})[0], 404)
+        self.assertEqual(request(url + "read", {"path": self.name})[0], 422)
+        status, headers, body = request(url + "read", {"name": self.name})
+        self.assertEqual((status, body), (200, self.raw))
+        self.assertEqual(headers["Content-Type"], "image/png")
         status, headers, body = request(url + self.name)
         self.assertEqual((status, body), (200, self.raw))
         self.assertEqual(headers["Content-Type"], "image/png")

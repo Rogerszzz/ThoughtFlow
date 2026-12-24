@@ -108,16 +108,22 @@ export function popup(title, content, wide = false) {
   return dialog
 }
 
-export async function api(action, payload = {}) {
+export async function api(action, payload = {}, { binary, signal } = {}) {
   let response
   try {
     response = await fetch('/v2/' + action, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json', 'X-ThoughtFlow': 'local' },
       body: JSON.stringify(payload),
     })
   } catch {
     throw Error('无法连接本地工作区，请检查服务后重试')
+  }
+  if (response.ok && binary) {
+    const blob = await response.blob()
+    if (!blob.size || blob.type.split(';')[0] !== binary) throw Error('返回的文件格式不正确')
+    return blob
   }
   const result = await response.json().catch(() => {
     const message = response.status === 413 ? '请求过大，请检查反向代理的上传大小限制' : '本地服务返回了无效响应'

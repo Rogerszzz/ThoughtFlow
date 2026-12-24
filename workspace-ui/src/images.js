@@ -3,14 +3,91 @@ import { $, api, esc, popup } from './ui.js'
 const imageFile = /^[a-f0-9]{64}\.(png|jpg|gif|webp)$/
 const accept = 'image/png,image/jpeg,image/gif,image/webp'
 const folder = (path) => '../'.repeat(path.split('/').length - 1) + 'attachments/'
-const endpoint = new URL('v2/images/', document.baseURI).href
+const resources = new Map()
 
 // Never use an arbitrary Markdown destination as the src of an image.
-export function imageURL(path, dest) {
+export function imageName(path, dest) {
   if (!path || !dest) return
   const prefix = folder(path)
   const name = dest.slice(prefix.length)
-  if (dest.startsWith(prefix) && imageFile.test(name)) return endpoint + name
+  if (dest.startsWith(prefix) && imageFile.test(name)) return name
+}
+
+// Blob URLs are private to this page. Never reuse a src supplied in a note,
+// and never put these transient URLs into the Markdown that Vditor saves.
+export function imageSource(img) {
+  const url = resources.get(img.dataset.tfImage)?.url
+  return url && url === img.getAttribute('src') ? url : null
+}
+
+function paint(entry, img) {
+  if (entry.url) {
+    if (img.getAttribute('src') !== entry.url) img.src = entry.url
+  } else if (entry.error) {
+    img.classList.add('missing-image')
+    img.title = entry.error
+  }
+}
+
+async function loadImage(name, entry) {
+  const binary = 'image/' + name.split('.')[1].replace('jpg', 'jpeg')
+  try {
+    const blob = await api('images/read', { name }, { binary, signal: entry.controller.signal })
+    if (entry.controller.signal.aborted) return
+    entry.url = URL.createObjectURL(blob)
+  } catch (error) {
+    if (entry.controller.signal.aborted) return
+    entry.error = error.message
+  }
+  for (const img of entry.targets) paint(entry, img)
+}
+
+function release(name, entry) {
+  clearTimeout(entry.timer)
+  entry.controller.abort()
+  if (entry.url) URL.revokeObjectURL(entry.url)
+  resources.delete(name)
+}
+
+// Vditor replaces whole blocks as the user types. Share each in-flight request
+// and object URL across editor, preview and reader until the last copy leaves.
+function refreshImages() {
+  for (const entry of resources.values()) entry.targets.clear()
+  for (const img of document.querySelectorAll('img[data-tf-image]')) {
+    const name = img.dataset.tfImage
+    if (!imageFile.test(name) || img.closest('dialog:not([open])')) continue
+    let entry = resources.get(name)
+    if (!entry) {
+      entry = { targets: new Set(), controller: new AbortController() }
+      resources.set(name, entry)
+      loadImage(name, entry)
+    }
+    clearTimeout(entry.timer)
+    entry.timer = null
+    entry.targets.add(img)
+    paint(entry, img)
+  }
+  for (const [name, entry] of resources) {
+    if (!entry.targets.size && !entry.timer) {
+      entry.timer = setTimeout(() => release(name, entry), 400)
+    }
+  }
+}
+
+export function watchImages() {
+  const containsImage = (n) =>
+    n.nodeType === 1 && (n.matches('img[data-tf-image]') || n.querySelector('img[data-tf-image]'))
+  const observer = new MutationObserver((changes) => {
+    if (changes.some((m) => m.type === 'attributes' ||
+      [...m.addedNodes, ...m.removedNodes].some(containsImage))) refreshImages()
+  })
+  for (const id of ['main', 'editor', 'popup']) {
+    observer.observe($(id), { childList: true, subtree: true, attributeFilter: ['open'] })
+  }
+  window.addEventListener('pagehide', () => {
+    for (const [name, entry] of resources) release(name, entry)
+  })
+  window.addEventListener('pageshow', refreshImages)
 }
 
 // Vditor 4 serializes the Markdown from separate marker spans. Remap only the
@@ -24,13 +101,14 @@ export function guardEditorImages(lute, path) {
       const template = document.createElement('template')
       template.innerHTML = html
       for (const img of template.content.querySelectorAll('img')) {
-        const url = imageURL(path(), img.getAttribute('src'))
+        const name = imageName(path(), img.getAttribute('src'))
+        img.removeAttribute('src')
         img.removeAttribute('srcset')
-        if (url) {
-          img.setAttribute('src', url)
+        img.removeAttribute('data-tf-image')
+        if (name) {
+          img.dataset.tfImage = name
           img.title = '编辑图片'
         } else {
-          img.removeAttribute('src')
           img.alt = '[未加载外部图片]'
         }
       }
@@ -124,12 +202,12 @@ export function imageTools(pad, { path, value, putAtCursor, replace, warn, locke
     if (!img || locked()) return
     event.preventDefault()
     event.stopPropagation()
-    const src = img.getAttribute('src')
-    if (!src?.startsWith(endpoint) || !imageFile.test(src.slice(endpoint.length))) return
-    const dest = folder(path()) + src.slice(endpoint.length)
+    const name = img.dataset.tfImage
+    if (!imageFile.test(name)) return
+    const dest = folder(path()) + name
     const body = value()
     const peers = [...img.closest('#preview, .vditor-ir').querySelectorAll('img')].filter(
-      (item) => item.getAttribute('src') === src
+      (item) => item.dataset.tfImage === name
     )
     const matches = [...body.matchAll(/!\[([^\n\[\]]*)\]\(([^)\s]+)\)/g)].filter((m) => m[2] === dest)
     // Do not accidentally edit a literal example in a code block.
@@ -140,7 +218,7 @@ export function imageTools(pad, { path, value, putAtCursor, replace, warn, locke
     }
     const box = popup(
       '编辑图片',
-      '<img class="image-sample" src="' + esc(src) + '" alt="所选图片">' +
+      '<img class="image-sample" data-tf-image="' + name + '" alt="所选图片">' +
         '<label>图片说明<input id="image-alt" value="' + esc(match[1]) + '" autofocus></label>' +
         '<label>替换图片<input id="image-replace" type="file" accept="' + accept + '"></label>' +
         '<small>替换或移除只影响此处引用，原图仍保留在附件目录中。</small>' +

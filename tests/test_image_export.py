@@ -2,6 +2,7 @@
 from http.client import HTTPConnection
 from io import BytesIO
 from pathlib import Path
+import json
 import tempfile
 import threading
 import unittest
@@ -73,6 +74,20 @@ class AttachmentExport(unittest.TestCase):
             self.assertEqual(bundle.read(self.path), path.read_bytes())
             self.assertEqual(bundle.read(self.dest), self.raw)
         self.assertEqual(export.references(f"![a][b]\n\n[b]: {self.dest}", "note.md"), [self.name])
+
+    def test_export_over_post_only_proxy(self):
+        oid = self.ws.create_note("test.md", f"![图片]({self.dest})")["id"]
+        client = HTTPConnection(self.server.host, timeout=5)
+        self.addCleanup(client.close)
+        headers = {"X-ThoughtFlow": "local", "Content-Type": "application/json",
+                   "Origin": "http://" + self.server.host}
+        client.request("POST", "/v2/export", json.dumps({"id": oid}), headers)
+        response = client.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Content-Type"), "application/zip")
+        with ZipFile(BytesIO(response.read())) as archive:
+            self.assertEqual(archive.read(self.dest), self.raw)
+            self.assertEqual(archive.read("test.md"), (self.folder / "test.md").read_bytes())
 
     def test_export_rejects_missing_and_invalid_assets(self):
         oid = self.ws.create_note("test.md", f"![缺图]({self.dest})")["id"]

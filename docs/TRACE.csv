@@ -92,3 +92,4 @@ Windows 文件属性模拟,VERIFICATION.md,test_direntry_without_windows_identit
 含图单篇导出,WORKSPACE.md,test_export_only_referenced_images_preserves_source
 缺失附件拒绝半成品导出,WORKSPACE.md,test_export_rejects_missing_and_invalid_assets
 带图工作区离线备份和恢复,STORAGE.md,test_backup_restores_images_and_markdown_verbatim
+只允许 POST 的反向代理下载,STORAGE.md,test_export_over_post_only_proxy

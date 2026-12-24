@@ -84,9 +84,23 @@ try {
   p.on('console', (msg) => {
     if (msg.text().includes('Content Security Policy')) errors.push(msg.text())
   })
+  // The reverse proxy only forwards local JSON POSTs, even for binary responses.
+  // Observe requests before interception so mocked and deferred routes are checked too.
+  p.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (!path.includes('/v2/')) return
+    const headers = request.headers()
+    if (
+      request.method() !== 'POST' ||
+      headers['x-thoughtflow'] !== 'local' ||
+      headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json'
+    )
+      errors.push('Invalid workspace request ' + request.method() + ' ' + path)
+  })
   await p.route('**/*', (route) => {
     const target = route.request().url()
-    if (target.startsWith(url) || target.startsWith('data:')) return route.continue()
+    if (target.startsWith(url) || target.startsWith('data:') || target.startsWith('blob:' + url))
+      return route.continue()
     errors.push('Unexpected network request ' + target)
     return route.abort()
   })

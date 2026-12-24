@@ -61,10 +61,13 @@ class Handler(BaseHTTPRequestHandler):
     def get_route(self):
         raise Error('页面不存在', 404)
 
-    def post_route(self):
+    def read_web_request(self):
         check(not self.headers.get_all('Authorization'), '外部授权不能用于网页操作', 403)
         n=check_post(self.path,self.headers,('http://'+self.server.host,))
-        payload=json.loads(self.rfile.read(n))
+        return json.loads(self.rfile.read(n))
+
+    def post_route(self):
+        payload=self.read_web_request()
         result=self.server.app.call(self.path[4:],payload)
         self.reply(200,result)
 

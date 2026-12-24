@@ -169,40 +169,52 @@ class WorkspaceHandler(Handler):
         "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; "
         "frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")}
 
+    def send_image(self, name):
+        raw = images.read(self.server.app.ws.folder, name)
+        self.reply(200, raw, images.MIME[name.rsplit(".", 1)[1]],
+                   {"Cross-Origin-Resource-Policy": "same-origin"})
+
+    def send_export(self, oid):
+        check(isinstance(oid, str) and re.fullmatch(r"nt_[0-9a-f]{32}", oid),
+              "笔记 ID 无效", 422)
+        # Finish validation before replying so a missing image yields a clear
+        # HTTP error instead of a partial archive. Keep large ZIPs off the heap.
+        with tempfile.TemporaryFile() as output:
+            disposition = export.write_zip(self.server.app, oid, output)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(output.tell()))
+            self.send_header("Content-Disposition", disposition)
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            for name, value in self.web_headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            output.seek(0)
+            shutil.copyfileobj(output, self.wfile)
+
     def post_route(self):
         if self.path == "/mcp":
             return mcp_api.respond(self)
+        # Proxied workspaces may restrict every /v2/ request to same-origin JSON POST.
+        if self.path in ("/v2/images/read", "/v2/export"):
+            payload = self.read_web_request()
+            field = "name" if self.path == "/v2/images/read" else "id"
+            check(isinstance(payload, dict) and set(payload) == {field}, "请求格式无效", 422)
+            if field == "name":
+                return self.send_image(payload["name"])
+            return self.send_export(payload["id"])
         return super().post_route()
 
     def get_route(self):
         if self.path == "/mcp":
             return mcp_api.respond(self)
         if self.path.startswith("/v2/images/"):
-            name = self.path.removeprefix("/v2/images/")
-            raw = images.read(self.server.app.ws.folder, name)
-            self.reply(200, raw, images.MIME[name.rsplit(".", 1)[1]],
-                       {"Cross-Origin-Resource-Policy": "same-origin"})
-            return
-        # The static root contains only build products. Never serve knowledge/
-        # or the API's working directory, even via encoded paths or symlinks.
-        key = urlsplit(self.path).path.lstrip("/") or "index.html"
-        download = re.fullmatch(r"v2/export/(nt_[0-9a-f]{32})[.]zip", key)
+            return self.send_image(self.path.removeprefix("/v2/images/"))
+        download = re.fullmatch(r"/v2/export/(nt_[0-9a-f]{32})[.]zip", self.path)
         if download:
-            # Finish validation before replying so a missing image yields a clear
-            # HTTP error instead of a partial archive. Keep large ZIPs off the heap.
-            with tempfile.TemporaryFile() as output:
-                disposition = export.write_zip(self.server.app, download[1], output)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Length", str(output.tell()))
-                self.send_header("Content-Disposition", disposition)
-                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-                for name, value in self.web_headers.items():
-                    self.send_header(name, value)
-                self.end_headers()
-                output.seek(0)
-                shutil.copyfileobj(output, self.wfile)
-            return
+            return self.send_export(download[1])
+        # Never serve knowledge/ as a static directory.
+        key = urlsplit(self.path).path.lstrip("/") or "index.html"
         if key == "healthz":
             app = self.server.app
             with app.lock:

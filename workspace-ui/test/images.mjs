@@ -9,7 +9,8 @@ export async function exerciseImages(page, folder, python) {
   const source = sel('#source')
   const pane = sel('#vhost .vditor-ir [contenteditable=true]').first()
   const ir = '#vhost .vditor-ir img[src]:visible'
-  const reader = '.paper .prose img'
+  const reader = '.paper .prose img[src]'
+  const preview = '#preview img[src]'
   const note = '图例/实验/波形.md'
   const disk = () => readFile(join(folder, note), 'utf8')
   const local = /!\[[^\]\n]*\]\(\.\.\/\.\.\/attachments\/([a-f0-9]{64}\.png)\)/g
@@ -20,6 +21,7 @@ export async function exerciseImages(page, folder, python) {
     assert.equal(await images.count(), count)
     for (const img of await images.all()) {
       await img.scrollIntoViewIfNeeded()
+      assert.match(await img.getAttribute('src'), /^blob:/)
       await img.evaluate((el) => el.decode())
       assert.ok(await img.evaluate((el) => el.naturalWidth > 0 && el.naturalHeight > 0))
     }
@@ -65,12 +67,12 @@ export async function exerciseImages(page, folder, python) {
   const [name] = pictures(first)
   assert.ok(name)
   assert.equal(first.replace(local, '*').replace(/\s/g, ''), '前*后')
-  await visible('#preview img', 1)
+  await visible(preview, 1)
 
   await source.fill(first + '\n\n左右')
   await source.press('ArrowLeft')
   await source.press('ControlOrMeta+v')
-  await visible('#preview img', 2)
+  await visible(preview, 2)
   const both = await source.inputValue()
   assert.deepEqual(pictures(both), [name, name])
   assert.equal(both.replace(local, '*').replace(/\s/g, ''), '前*后左*右')
@@ -78,21 +80,30 @@ export async function exerciseImages(page, folder, python) {
   const withExternal = '![外链](https://example.invalid/remote.png)\n\n' + both
   await source.fill(withExternal)
   await sel('#preview').getByText(/外链/).waitFor()
-  await visible('#preview img', 2)
+  await visible(preview, 2)
   await click('即时渲染')
   await visible(ir, 2)
   await click('保存到文件')
   await visible(reader, 2)
+  assert.equal(
+    await sel(reader).first().getAttribute('src'),
+    await sel(reader).last().getAttribute('src')
+  )
   await sel('.paper .prose').getByText(/外链/).waitFor()
   await sel(reader).first().click()
-  await visible('#popup.image-view .image-full img', 1)
+  await visible('#popup.image-view .image-full img[src]', 1)
   await click('关闭')
   const original = await disk()
   assert.ok(original.endsWith(withExternal))
-  assert.doesNotMatch(original, /data:image|\/v2\/images\//)
+  assert.doesNotMatch(original, /data:image|blob:|\/v2\/images\//)
 
   // Reopening in IR must still work. Only the second reference's caption changes.
-  await page.reload()
+  const [image] = await Promise.all([page.waitForResponse('**/v2/images/read'), page.reload()])
+  assert.deepEqual(image.request().postDataJSON(), { name })
+  assert.equal(image.headers()['content-type'], 'image/png')
+  const pngOnDisk = await readFile(join(folder, 'attachments', name))
+  assert.equal(Number(image.headers()['content-length']), pngOnDisk.length)
+  await visible(reader, 2)
   await click('编辑笔记')
   await visible(ir, 2)
   await sel(ir).nth(1).click()
@@ -119,19 +130,19 @@ export async function exerciseImages(page, folder, python) {
     await chooser.setFiles(buffers.map(file))
   }
   await choose(png, other)
-  await visible('#preview img', 4)
+  await visible(preview, 4)
   const all = pictures(await source.inputValue())
   assert.equal(all.length, 4)
   assert.notEqual(all[2], all[3])
-  const preview = sel('#preview img')
-  await preview.last().click()
+  await sel(preview).last().click()
   await sel('#image-replace').setInputFiles(file(png))
   await sel('#image-apply').click()
-  await sel(`#preview img[src$="${all[3]}"]`).waitFor({ state: 'detached' })
+  await sel(`#preview img[data-tf-image="${all[3]}"]`).waitFor({ state: 'detached' })
   assert.deepEqual(pictures(await source.inputValue()), [name, name, all[2], all[2]])
-  await preview.last().click()
+  await visible(preview, 4)
+  await sel(preview).last().click()
   await sel('#image-remove').click()
-  await preview.nth(3).waitFor({ state: 'detached' })
+  await sel('#preview img').nth(3).waitFor({ state: 'detached' })
   assert.deepEqual(pictures(await source.inputValue()), [name, name, all[2]])
   const draft = await source.inputValue()
   await choose(png, Buffer.from('incomplete image'))
@@ -144,10 +155,13 @@ export async function exerciseImages(page, folder, python) {
   assert.equal(await disk(), changed)
 
   // An exported ZIP is self-contained, contains each used image once and no discarded files.
-  const [archive] = await Promise.all([
+  const [archive, response] = await Promise.all([
     page.waitForEvent('download'),
+    page.waitForResponse('**/v2/export'),
     sel('.paper [data-action=export]').click(),
   ])
+  assert.deepEqual(response.request().postDataJSON(), { id: original.match(/^id: (nt_\w+)$/m)[1] })
+  assert.equal(response.headers()['content-type'], 'application/zip')
   assert.match(archive.suggestedFilename(), /\.zip$/)
   execFileSync(python, [
     '-c',
@@ -163,5 +177,19 @@ with ZipFile(argv[1]) as z:
     note,
     'attachments/' + name,
   ])
-  console.log('Passed: image paste in both modes, preview, caption, batch selection, discard and ZIP')
+  // The final removal of a displayed image must free its object URL without a page reload.
+  await visible(reader, 2)
+  await page.evaluate((src) => {
+    const revoke = URL.revokeObjectURL
+    URL.revokeObjectURL = (url) => {
+      if (url === src) {
+        window.imageReleased = true
+        URL.revokeObjectURL = revoke
+      }
+      revoke.call(URL, url)
+    }
+  }, await sel(reader).first().getAttribute('src'))
+  await click('首页')
+  await page.waitForFunction(() => window.imageReleased)
+  console.log('Passed: image paste, edit, preview, discard, POST downloads, ZIP and blob cleanup')
 }
