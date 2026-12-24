@@ -312,3 +312,73 @@ body:has(dialog[open]) {
     padding: 16px;
   }
 }
+
+.note-image,
+#vhost .vditor-ir img[src],
+.image-sample,
+.image-full img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.note-image {
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+#preview .note-image,
+#vhost .vditor-ir img[src] {
+  cursor: pointer;
+}
+.note-image:hover,
+.note-image:focus-visible,
+#vhost .vditor-ir img[src]:hover {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.missing-image {
+  color: #9d4138;
+  background: #fff0ee;
+  padding: 6px 10px;
+}
+.image-sample {
+  display: block;
+  margin: 0 auto 20px;
+  max-height: 28dvh;
+  object-fit: contain;
+}
+#image-remove {
+  color: #9d4138;
+}
+#popup.image-view {
+  width: min(96vw, 1360px);
+  max-height: 95dvh;
+}
+.image-view h2 {
+  overflow-wrap: anywhere;
+}
+.image-full {
+  display: block;
+  text-align: center;
+  color: var(--brand);
+  font-size: 14px;
+}
+.image-full img {
+  display: block;
+  max-height: 70dvh;
+  margin: 0 auto 12px;
+  cursor: zoom-in;
+}
+@media (max-width: 440px) {
+  .paper [data-action='export'] span {
+    display: none;
+  }
+  #editor .switches {
+    overflow-x: auto;
+  }
+  #editor .switches > * {
+    flex-shrink: 0;
+  }
+  #editor .switches button.plain {
+    padding-inline: 5px;
+  }
+}

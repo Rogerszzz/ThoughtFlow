@@ -3,6 +3,7 @@ import math from '@vscode/markdown-it-katex'
 import katex from 'katex'
 import DOMPurify from 'dompurify'
 import { esc } from './ui.js'
+import { imageURL } from './images.js'
 
 window.katex = katex
 const md = new MarkdownIt({ html: false, linkify: false, typographer: false })
@@ -64,16 +65,21 @@ md.renderer.rules.link_open = (tokens, i, opts, env) => {
   }
 }
 // Images and embeds should never silently transmit a private note's contents.
-md.renderer.rules.image = (tokens, i) =>
-  `<span class="muted">[图片 · ${esc(tokens[i].content || '附件')}]</span>`
+md.renderer.rules.image = (tokens, i, opts, env) => {
+  const url = imageURL(env.path, tokens[i].attrGet('src'))
+  const label = esc(tokens[i].content || '附件')
+  if (!url) return '<span class="muted">[图片 · ' + label + ']</span>'
+  return '<img class="note-image" src="' + esc(url) + '" alt="' + label +
+    '" loading="lazy" decoding="async" tabindex="0" role="button">'
+}
 
 export function renderMarkdown(body, node = {}) {
   const links = new Map((node.links || []).map((r) => [r.syntax + ':' + r.destination, r.target]))
   try {
-    const html = md.render(body, { links, id: node.id || '' })
+    const html = md.render(body, { links, path: node.path, id: node.id || '' })
     return DOMPurify.sanitize(html, {
       ADD_ATTR: ['target'],
-      FORBID_TAGS: ['form', 'iframe', 'img', 'video', 'audio'],
+      FORBID_TAGS: ['form', 'iframe', 'video', 'audio'],
     })
   } catch {
     return '<pre>' + esc(body) + '</pre>'

@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Unlink,
   Sigma,
+  Image,
   Download,
   FileDiff,
   Inbox,
@@ -68,6 +69,7 @@ const icons = {
   RefreshCw,
   Unlink,
   Sigma,
+  Image,
   Download,
   FileDiff,
   Inbox,
@@ -117,7 +119,10 @@ export async function api(action, payload = {}) {
   } catch {
     throw Error('无法连接本地工作区，请检查服务后重试')
   }
-  const result = await response.json()
+  const result = await response.json().catch(() => {
+    const message = response.status === 413 ? '请求过大，请检查反向代理的上传大小限制' : '本地服务返回了无效响应'
+    throw Object.assign(Error(message), { status: response.status })
+  })
   if (!response.ok) throw Object.assign(Error(result.error || '操作失败'), { status: response.status })
   return result
 }

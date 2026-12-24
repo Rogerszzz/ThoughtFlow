@@ -3,7 +3,7 @@ import { settingsPage } from './settings.js'
 import { reviewDesk } from './review.js'
 import { advisor } from './mentor.js'
 import { $, api, revisionLabel, btn, esc, icon, popup, toast } from './ui.js'
-import { indexGraph, topics, leaf } from './model.js'
+import { indexGraph, topics, leaf, titleOf } from './model.js'
 import { mapPanel, attachMap } from './graph.js'
 import { graphControls } from './refresh.js'
 import { renderMarkdown } from './markdown.js'
@@ -235,7 +235,7 @@ function article(n, doc) {
   const related = (title, list) => `<div class="links"><h3>${title}<small>${list.length}</small></h3>
     ${list.map((r) => row(r)).join('') || '<p class="muted">暂无链接</p>'}</div>`
   return `<div class="document"><section class="paper panel">
-    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}<div class="note-actions">${btn('ask', 'Sparkles', '问这篇笔记', '问 AI')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
+    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}<div class="note-actions">${btn('export', 'Download', '导出含图 ZIP', '<span>导出</span>')}${btn('ask', 'Sparkles', '问这篇笔记', '问 AI')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
     <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 修订 ${revisionLabel(doc.rev)}</div>
     <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, doc) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
     <aside class="stack">${mapPanel(model, n)}
@@ -485,7 +485,49 @@ function search() {
   }
 }
 
+async function exportNote() {
+  const note = current
+  const button = document.querySelector('.paper [data-action="export"]')
+  if (!note || !button || button.disabled) return
+  button.disabled = true
+  try {
+    const url = new URL('v2/export/' + encodeURIComponent(note.id) + '.zip', document.baseURI)
+    const response = await fetch(url)
+    if (!response.ok) {
+      const info = await response.json().catch(() => ({}))
+      throw Error(info.error || '导出失败，请检查图片附件并重试')
+    }
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(await response.blob())
+    link.download = titleOf(note.path) + '.zip'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  } catch (e) {
+    toast(e.message)
+  } finally {
+    button.disabled = false
+  }
+}
+
+// A standalone diagram opens at a readable size without losing the note's scroll position.
+function viewImage(image) {
+  const title = image.alt || '图片'
+  const dialog = popup(
+    title,
+    '<a class="image-full" target="_blank" rel="noopener noreferrer" href="' + esc(image.src) +
+      '"><img alt="' + esc(title) + '" src="' + esc(image.src) + '">在新标签页查看原图</a>',
+    true
+  )
+  dialog.classList.add('image-view')
+}
+document.addEventListener('error', (e) => {
+  if (!e.target.matches?.('img.note-image, #vhost .vditor-ir img[src]')) return
+  e.target.classList.add('missing-image')
+  e.target.title = '图片附件缺失或已损坏，请核对附件目录'
+}, true)
+
 const actions = {
+  export: exportNote,
   menu: () =>
     document.body.classList.toggle(matchMedia('(max-width: 1000px)').matches ? 'drawer' : 'fold'),
   refresh: async () => {
@@ -545,6 +587,10 @@ document.addEventListener('mousedown', (e) => {
   if (e.target.closest('[data-action="ask"]')) e.preventDefault()
 })
 document.addEventListener('click', (e) => {
+  if (e.target.matches('.paper img.note-image') && !e.target.closest('a')) {
+    if (e.target.classList.contains('missing-image')) return toast(e.target.title)
+    return viewImage(e.target)
+  }
   const el = e.target.closest('button,[data-note],[data-dir]')
   if (!el) return
   const { action, note, dir } = el.dataset
@@ -561,6 +607,11 @@ document.addEventListener('click', (e) => {
   else if (actions[action]) actions[action]()
 })
 document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('img.note-image')) {
+    e.preventDefault()
+    e.target.click()
+    return
+  }
   if ($('editor').open || $('popup').open) return
   if (e.key === 'Escape') document.body.classList.remove('drawer')
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

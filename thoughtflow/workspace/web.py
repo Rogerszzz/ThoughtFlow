@@ -4,6 +4,9 @@ import json
 import logging
 import mimetypes
 import os
+import re
+import shutil
+import tempfile
 from pathlib import Path
 import threading
 from urllib.parse import urlsplit
@@ -12,7 +15,7 @@ import webbrowser
 from .. import VERSION
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
-from . import backups, files, mcp_api, remote
+from . import backups, export, files, images, mcp_api, remote
 from .oauth import Authorization
 from .graph import Graph
 from .mentor import Mentor
@@ -131,6 +134,8 @@ class WorkspaceApp:
                     state["mentorToken"] = self.mentor.token
                 return state
             check(self.synced is not None, self.last_error or "请等待目录扫描", 409)
+            if name == "images/upload":
+                return images.upload(self.ws.folder, payload)
             if name == "search":
                 text = payload.get("text")
                 check(isinstance(text, str) and 0 < len(text.strip()) <= 150, "检索词无效")
@@ -172,9 +177,32 @@ class WorkspaceHandler(Handler):
     def get_route(self):
         if self.path == "/mcp":
             return mcp_api.respond(self)
+        if self.path.startswith("/v2/images/"):
+            name = self.path.removeprefix("/v2/images/")
+            raw = images.read(self.server.app.ws.folder, name)
+            self.reply(200, raw, images.MIME[name.rsplit(".", 1)[1]],
+                       {"Cross-Origin-Resource-Policy": "same-origin"})
+            return
         # The static root contains only build products. Never serve knowledge/
         # or the API's working directory, even via encoded paths or symlinks.
         key = urlsplit(self.path).path.lstrip("/") or "index.html"
+        download = re.fullmatch(r"v2/export/(nt_[0-9a-f]{32})[.]zip", key)
+        if download:
+            # Finish validation before replying so a missing image yields a clear
+            # HTTP error instead of a partial archive. Keep large ZIPs off the heap.
+            with tempfile.TemporaryFile() as output:
+                disposition = export.write_zip(self.server.app, download[1], output)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(output.tell()))
+                self.send_header("Content-Disposition", disposition)
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                for name, value in self.web_headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                output.seek(0)
+                shutil.copyfileobj(output, self.wfile)
+            return
         if key == "healthz":
             app = self.server.app
             with app.lock:

@@ -4,6 +4,7 @@ import { $, api, revisionLabel, btn, esc, icon, popup } from './ui.js'
 import { renderMarkdown } from './markdown.js'
 import { titleOf, wikiName } from './model.js'
 import { keepUnchanged } from './changes.js'
+import { guardEditorImages, imageTools } from './images.js'
 
 let active, assets
 function loadEditor() {
@@ -69,6 +70,7 @@ export function openEditor(doc, model, done, updateIndex) {
     ready = false,
     mode = 'source',
     busy = false,
+    uploading = '',
     base = '',
     before = '',
     timer,
@@ -80,6 +82,7 @@ export function openEditor(doc, model, done, updateIndex) {
     <div class="end">${btn('cancel', '', '取消编辑', '取消')}${btn('download', 'Download', '下载草稿')}
       ${btn('save', 'Check', '保存到文件', '保存到文件', 'primary')}</div></header>
     <div class="switches"><div class="switch">${btn('ir', '', '即时渲染', '即时渲染')}${btn('source', '', '源码', '源码')}</div>
+    ${btn('image', 'Image', '插入图片', '图片')}<input type="file" id="image-files" hidden multiple>
     ${btn('math', 'Sigma', '插入公式', '公式')}${btn('wiki', 'Link2', '插入双链', '双链')}${btn('diff', 'FileDiff', '查看改动', '查看改动')}</div>
     <div id="editor-alert" role="alert" hidden></div>
     <div class="pad"><div id="vhost" hidden></div>
@@ -94,7 +97,8 @@ export function openEditor(doc, model, done, updateIndex) {
     mode === 'ir' && ready
       ? keepUnchanged(before, base, vd.getValue().replace(/\r\n/g, '\n'))
       : source.value
-  const dirty = () => fresh || value() !== doc.body
+  const locked = () => Boolean(busy || uploading || (mode === 'ir' && !ready))
+  const dirty = () => !!uploading || fresh || value() !== doc.body
   function warn(message) {
     $('editor-alert').hidden = !message
     $('editor-alert').textContent = message
@@ -103,8 +107,8 @@ export function openEditor(doc, model, done, updateIndex) {
     if (active !== note) return
     const text = value()
     $('dirty').textContent =
-      `${text.replace(/\s/g, '').length.toLocaleString()} 字 · ${busy ? '保存中…' : dirty() ? '未保存' : '与原文一致'}`
-    button('save').disabled = busy || (mode === 'ir' && !ready)
+      `${text.replace(/\s/g, '').length.toLocaleString()} 字 · ${uploading || (busy ? '保存中…' : dirty() ? '未保存' : '与原文一致')}`
+    button('save').disabled = button('image').disabled = locked()
     if (mode === 'source') {
       clearTimeout(timer)
       timer = setTimeout(() => {
@@ -119,7 +123,7 @@ export function openEditor(doc, model, done, updateIndex) {
     $('split').hidden = mode === 'ir'
     for (const item of ['ir', 'source']) button(item).classList.toggle('on', mode === item)
     $('hint').textContent =
-      mode === 'ir' ? 'Vditor · 点击公式可编辑 LaTeX' : 'Markdown 源码 · Ctrl + S 保存'
+      mode === 'ir' ? '点击公式或图片可编辑 · Ctrl + V 粘贴图片' : '在预览中点击图片可编辑 · Ctrl + S 保存'
     state()
   }
   function matches(q = '') {
@@ -151,7 +155,8 @@ export function openEditor(doc, model, done, updateIndex) {
       }
       vd = new window.Vditor('vhost', {
         mode: 'ir',
-        value: before,
+        // Install the local-only image renderer before rendering user Markdown.
+        value: '',
         lang: 'zh_CN',
         i18n: window.VditorI18n,
         cdn: '/vendor',
@@ -220,6 +225,8 @@ export function openEditor(doc, model, done, updateIndex) {
         },
         after: () => {
           if (active !== note) return
+          guardEditorImages(vd.vditor.lute, () => doc.path)
+          vd.setValue(before, true)
           ready = true
           base = vd.getValue().replace(/\r\n/g, '\n')
           const pane = host.querySelector('.vditor-ir [contenteditable="true"]')
@@ -274,6 +281,27 @@ export function openEditor(doc, model, done, updateIndex) {
       state()
     }
   }
+  const image = imageTools(dialog.querySelector('.pad'), {
+    path: () => doc.path,
+    value,
+    putAtCursor: insertAtCursor,
+    locked,
+    progress(message) {
+      uploading = message
+      dialog.querySelector('.pad').inert = !!uploading
+      state()
+    },
+    replace(body) {
+      if (mode === 'source') source.value = body
+      else {
+        before = body
+        vd.setValue(body)
+        base = vd.getValue().replace(/\r\n/g, '\n')
+      }
+      state()
+    },
+    warn,
+  })
   function mathBox() {
     const put = insertAtCursor()
     popup(
@@ -355,7 +383,7 @@ export function openEditor(doc, model, done, updateIndex) {
     done(saved)
   }
   function cancel() {
-    if (busy) return
+    if (busy || uploading) return
     if (!dirty() || (fresh && !value())) return finish()
     popup(
       '放弃未保存的修改？',
@@ -409,7 +437,7 @@ export function openEditor(doc, model, done, updateIndex) {
     }
   }
   async function save() {
-    if (busy || (mode === 'ir' && !ready)) return
+    if (locked()) return
     const body = value()
     busy = true
     dialog.querySelector('.pad').inert = true
@@ -440,17 +468,19 @@ export function openEditor(doc, model, done, updateIndex) {
     download,
     source: () => setMode('source'),
     ir: instant,
+    image,
     math: mathBox,
     wiki: wikiBox,
     diff: () => popup('查看改动', diff(doc.body, value()), true),
   }
   dialog.onmousedown = (e) => {
-    if (['wiki', 'math'].includes(e.target.closest('button')?.dataset.action)) e.preventDefault()
+    if (['wiki', 'math', 'image'].includes(e.target.closest('button')?.dataset.action)) e.preventDefault()
   }
   dialog.onclick = (e) => {
     const action = e.target.closest('button')?.dataset.action
-    if (!busy && actions[action] && !(mode === 'ir' && !ready && ['math', 'wiki'].includes(action)))
-      actions[action]()
+    if (busy || uploading || !actions[action]) return
+    if (mode === 'ir' && !ready && ['math', 'wiki', 'image'].includes(action)) return
+    actions[action]()
   }
   dialog.oncancel = (e) => {
     e.preventDefault()
