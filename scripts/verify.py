@@ -42,6 +42,15 @@ def check_distribution(manifest):
         body = read(ROOT / name).replace("\\", "/")
         require("scripts/start.py" in body and ("--example" in body) == name.lower().startswith("example"),
                 f"启动器 {name}")
+    for command in manifest["service"]:
+        launcher = ROOT / f"{command}.sh"
+        require(f"scripts/manage.py {command}" in read(launcher), launcher.name)
+        require(f"./{command}.sh" in read(DOCS / "SERVICE.md"), f"缺少命令说明 {command}")
+        subprocess.run([sys.executable, "scripts/manage.py", command, "--help"], cwd=ROOT,
+                       check=True, stdout=subprocess.DEVNULL, timeout=15)
+        if sys.platform == "linux":
+            require(os.access(launcher, os.X_OK), f"不可执行 {launcher.name}")
+            subprocess.run(["sh", "-n", str(launcher)], check=True)
 
 
 def check_docs(manifest):
@@ -87,6 +96,7 @@ def check_example(manifest):
 def main():
     parser = argparse.ArgumentParser(description="验证 ThoughtFlow 0.2 本地工程")
     parser.add_argument("--browser", action="store_true", help="额外运行 Chromium 端到端测试")
+    parser.add_argument("--service", action="store_true", help="Linux 临时仓库安装、升级和回滚演练")
     args = parser.parse_args()
     manifest = json.loads(read(DOCS / "SOURCES.json"))
     check_distribution(manifest)
@@ -94,12 +104,14 @@ def main():
     check_example(manifest)
     npm = shutil.which("npm")
     require(npm, "需要 npm，请先准备运行环境")
-    subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-m", "unittest", "discover", "-b", "-s", "tests"], cwd=ROOT, check=True)
     subprocess.run([npm, "run", "build"], cwd=UI, check=True)
     subprocess.run([npm, "test"], cwd=UI, check=True)
     if args.browser:
         subprocess.run([npm, "run", "test:browser"], cwd=UI, check=True,
                        env={**os.environ, "PYTHON": sys.executable})
+    if args.service:
+        subprocess.run([sys.executable, "tests/service_smoke.py"], cwd=ROOT, check=True)
     print(f"ThoughtFlow {VERSION} 校验通过")
 
 

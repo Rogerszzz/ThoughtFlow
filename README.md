@@ -11,7 +11,7 @@
 | 用途 | Windows 双击 | Linux / macOS | 默认目录 | 本机网页 |
 | --- | --- | --- | --- | --- |
 | 体验 19 篇运动控制笔记 | [Example.cmd](Example.cmd) | `./example.sh` | `~/ThoughtFlow-02-example` | [示例库](http://127.0.0.1:17840/) |
-| 开始自己的知识库 | [Start.cmd](Start.cmd) | `./start.sh` | `~/ThoughtFlow-02` | [个人库](http://127.0.0.1:17839/) |
+| 前台运行个人库 | [Start.cmd](Start.cmd) | `./start.sh --local` | `~/ThoughtFlow-02` | [个人库](http://127.0.0.1:17839/) |
 
 启动器在工程下的 `.venv-02` 安装 Python 依赖，在 `workspace-ui/dist/` 构建本地资源。它只在首次启动时初始化新目录。示例库与个人库相互独立，重启不会重置已写内容。退出服务用 Ctrl+C。
 
@@ -21,7 +21,13 @@
 python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
 ```
 
-**首次扫描会补写缺失的 YAML 笔记 ID。** 先用普通 Markdown 副本验证。不要把旧版历史目录作为工作目录。此分支不部署云服务，不接管已有服务器。
+**首次扫描会补写缺失的 YAML 笔记 ID。** 先用普通 Markdown 副本验证。不要把旧版历史目录作为工作目录。当前只提供本机回环访问。
+
+## Linux 常驻运行
+
+在已检出的 Git 仓库里，使用能访问 systemd 用户管理器的普通用户运行 `./install.sh`。安装前先看[用户服务与升级](docs/SERVICE.md)。默认工作区为 `~/data/thoughtflow-02`。希望继续使用前台个人库时，停止前台进程并在首次安装时指定 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。
+
+安装后，`./start.sh`、`./stop.sh` 和 `./status.sh` 管理用户服务。`./backup.sh` 创建离线副本，`./upgrade.sh` 按需获取并验证新版，`./rollback.sh` 恢复上一版应用。每日备份可选，默认关闭。提交代码不会触发部署。
 
 ## 能做什么
 

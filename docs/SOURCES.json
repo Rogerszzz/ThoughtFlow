@@ -6,10 +6,12 @@
     "start.sh",
     "example.sh",
     "scripts/start.py",
+    "scripts/manage.py",
     "scripts/copy_workspace.py",
     "scripts/verify.py",
     "examples/demo_model.py"
   ],
+  "service": ["install", "start", "stop", "status", "upgrade", "rollback", "backup"],
   "cli": [
     "init",
     "demo",

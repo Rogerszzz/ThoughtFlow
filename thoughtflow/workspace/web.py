@@ -3,12 +3,14 @@ from http.server import ThreadingHTTPServer
 import json
 import logging
 import mimetypes
+import os
 from pathlib import Path
 import threading
 import time
 from urllib.parse import urlsplit
 import webbrowser
 
+from .. import VERSION
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
 from . import files
@@ -138,6 +140,12 @@ class WorkspaceHandler(Handler):
         # The static root contains only build products. Never serve knowledge/
         # or the API's working directory, even via encoded paths or symlinks.
         key = urlsplit(self.path).path.lstrip("/") or "index.html"
+        if key == "healthz":
+            app = self.server.app
+            with app.lock:
+                ready = app.synced is not None and not app.last_error
+            self.reply(200 if ready else 503, dict(ok=ready, pid=os.getpid(), version=VERSION))
+            return
         check(key in self.server.assets, "页面不存在", 404)
         file = self.server.assets[key]
         check(file.resolve() == file and file.is_file(), "页面不存在", 404)

@@ -1,0 +1,210 @@
+"""Optional Linux smoke test. Real Git, builds, HTTP and CLI, isolated systemctl substitute."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import secrets
+import shlex
+import shutil
+import signal
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVICE = "thoughtflow-02.service"
+TIMER = "thoughtflow-02-backup.timer"
+
+
+class Manager:
+    def __init__(self, env, tmp):
+        self.env = env
+        self.units = Path(env["XDG_CONFIG_HOME"]) / "systemd/user"
+        self.log = tmp / "process.log"
+        self.child = None
+        self.enabled = set()
+        self.fail_once = False
+
+    def active(self):
+        return self.child is not None and self.child.poll() is None
+
+    def close(self):
+        if self.active():
+            self.child.send_signal(signal.SIGINT)
+            self.child.wait(timeout=10)
+
+    def execute(self, user, op, *args):
+        assert user == "--user"
+        if op == "daemon-reload":
+            return ""
+        name = next(a for a in args if not a.startswith("--"))
+        path = self.units / name
+        if op == "show":
+            if not path.is_file():
+                return "LoadState=not-found\nActiveState=inactive"
+            running = self.active() if name == SERVICE else name in self.enabled
+            pid = self.child.pid if name == SERVICE and running else 0
+            return (f"LoadState=loaded\nFragmentPath={path}\nDropInPaths=\nMainPID={pid}\n"
+                    f"ActiveState={'active' if running else 'inactive'}")
+        if op == "enable":
+            self.enabled.add(name)
+        elif op == "disable":
+            self.enabled.discard(name)
+        elif op == "stop" and name == SERVICE:
+            self.close()
+        elif op == "start" and name == SERVICE:
+            if not self.active():
+                if self.fail_once:
+                    self.fail_once = False
+                    return ""  # systemd accepted start, but the new process immediately exited
+                unit = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+                cmd = shlex.split(unit["ExecStart"].replace("%%", "%").replace("$$", "$"))
+                with self.log.open("ab") as log:
+                    self.child = subprocess.Popen(cmd, cwd=unit["WorkingDirectory"].replace("%%", "%"),
+                                                  env=self.env, stdout=log, stderr=log)
+        else:
+            raise AssertionError((op, args))
+        return ""
+
+
+@contextmanager
+def isolated(tmp):
+    tool = tmp / "bin"
+    tool.mkdir()
+    token = secrets.token_urlsafe(32)
+    fake = tool / "systemctl"
+    fake.write_text("""#!/usr/bin/env python3
+import json, os, socket, sys
+with socket.socket() as sock:
+    sock.connect(('127.0.0.1', int(os.environ['TEST_CONTROL'])))
+    sock.sendall((json.dumps([os.environ["TEST_AUTH"], sys.argv[1:]]) + chr(10)).encode())
+    ok, message = json.loads(sock.makefile('rb').readline())
+    print(message, file=sys.stdout if ok else sys.stderr)
+    sys.exit(0 if ok else 1)
+""")
+    fake.chmod(0o700)
+    (tmp / "run").mkdir(mode=0o700)
+    home = tmp / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "THOUGHTFLOW_", "XDG_"))}
+    env.update(PATH=str(tool) + os.pathsep + env["PATH"], HOME=str(home), PYTHON=sys.executable,
+               TEST_AUTH=token, XDG_CONFIG_HOME=str(home / ".config"), XDG_RUNTIME_DIR=str(tmp / "run"),
+               DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(tmp / "no-bus"), GIT_CONFIG_NOSYSTEM="1",
+               GIT_AUTHOR_NAME="Local test", GIT_COMMITTER_NAME="Local test",
+               GIT_AUTHOR_EMAIL="test@example.invalid", GIT_COMMITTER_EMAIL="test@example.invalid",
+               PIP_DISABLE_PIP_VERSION_CHECK="1")
+    mgr = Manager(env, tmp)
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            try:
+                self.request.settimeout(3)
+                key, args = json.loads(self.rfile.readline(4096))
+                if key != token:
+                    raise PermissionError()
+                value = [True, mgr.execute(*args)]
+            except Exception as exc:
+                value = [False, repr(exc)]
+            self.wfile.write((json.dumps(value) + "\n").encode())
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Handler) as server:
+        env["TEST_CONTROL"] = str(server.server_address[1])
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield mgr
+        finally:
+            server.shutdown()
+            thread.join()
+            mgr.close()
+
+
+def exercise(tmp, mgr):
+    src, origin = tmp / "checkout", tmp / "origin"
+    data, backups, app = tmp / "个人 笔记", tmp / "备份", tmp / "releases home"
+    src.mkdir()
+
+    def run(*args, cwd=src, fails=False):
+        proc = subprocess.run(args, cwd=cwd, env=mgr.env, capture_output=True, text=True, timeout=300)
+        if bool(proc.returncode) != fails:
+            log = mgr.log.read_text()[-1200:] if mgr.log.exists() else ""
+            raise AssertionError((args, proc.stdout[-1000:], proc.stderr[-1500:], log))
+        if str(args[0]).startswith("./"):
+            print(args[0], "expected failure" if fails else "OK", flush=True)
+        return proc.stdout + proc.stderr
+
+    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().strip("\0")
+    for name in paths.split("\0"):
+        (src / name).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(ROOT / name, src / name)
+    run("git", "init", "-b", "develop/0.2")
+    run("git", "add", ".")
+    run("git", "commit", "-m", "first")
+    first = run("git", "rev-parse", "HEAD").strip()
+    run("git", "clone", "--quiet", str(src), str(origin))
+    run("git", "remote", "add", "origin", str(origin))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    install = ("./install.sh", "--install-dir", app, "--data-dir", data, "--backup-dir", backups,
+               "--port", str(port))
+    run(*install)
+    assert mgr.active() and SERVICE in mgr.enabled
+    pid = mgr.child.pid
+    run(*install)
+    assert mgr.child.pid == pid
+    run("./install.sh", "--port", "18000" if port != 18000 else "18001", fails=True)
+    run("./rollback.sh", fails=True)
+    run("./backup.sh", "--daily", "03:30")
+    assert TIMER in mgr.enabled
+    if shutil.which("systemd-analyze"):
+        run("systemd-analyze", "--user", "verify", "--man=no", *mgr.units.glob("thoughtflow-02*"))
+        print("systemd unit syntax OK", flush=True)
+    job = mgr.units / "thoughtflow-02-backup.service"
+    job_config = dict(line.split("=", 1) for line in job.read_text().splitlines() if "=" in line)
+    run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
+    assert mgr.active() and len(list(backups.glob("*-daily-*"))) == 1
+    run("./backup.sh", "--disable-daily")
+    assert TIMER not in mgr.enabled
+    note = data / "knowledge/实验记录.md"
+    note.write_text("before\n", encoding="utf8")
+    run("./backup.sh")
+    assert mgr.active() and "nt_" in note.read_text()
+    assert any((p / "knowledge" / note.name).exists() for p in backups.iterdir())
+    run("./upgrade.sh")
+    assert (app / "current").resolve().name == first
+    (origin / "README.md").write_text("second version\n")
+    run("git", "commit", "-am", "second", cwd=origin)
+    second = run("git", "rev-parse", "HEAD", cwd=origin).strip()
+    mgr.fail_once = True
+    result = run("./upgrade.sh", fails=True)
+    assert "健康检查失败" in result and mgr.active() and not (app / "previous").exists()
+    assert (app / "current").resolve().name == first and not (app / ".switch.json").exists()
+    run("./upgrade.sh")
+    assert second in run("./status.sh") and mgr.active()
+    assert (app / "current").resolve().name == second
+    assert run("git", "rev-parse", "HEAD").strip() == first
+    after = note.read_bytes() + b"after upgrade\n"
+    note.write_bytes(after)
+    run("./rollback.sh")
+    assert note.read_bytes() == after and mgr.active() and (app / "current").resolve().name == first
+    run("./stop.sh")
+    run("./backup.sh")
+    assert not mgr.active()
+    run("./upgrade.sh", "--commit", second)
+    assert not mgr.active() and (app / "current").resolve().name == second
+    run("./start.sh")
+    assert mgr.active() and note.read_bytes() == after
+    run("./stop.sh")
+    print("PASS install, timer, backups, remote upgrade, failed health, recovery and rollback", flush=True)
+
+
+if __name__ == "__main__":
+    if sys.platform != "linux" or not __debug__:
+        sys.exit("请使用 Linux 和未开启 -O 的 Python")
+    with tempfile.TemporaryDirectory(prefix="tf-service-") as folder:
+        with isolated(Path(folder)) as manager:
+            exercise(Path(folder), manager)

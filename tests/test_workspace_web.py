@@ -73,6 +73,16 @@ class WebTests(unittest.TestCase):
 
         self.assertEqual(request("/"), (200, b"local asset"))
         self.assertEqual(request("/", Host="malicious.invalid")[0], 403)
+        self.assertEqual(request("/healthz", Host="malicious.invalid")[0], 403)
+        status, result = request("/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(result), {"ok": True, "pid": os.getpid(), "version": "0.2.0-dev"})
+        self.app.last_error = "private example path"
+        status, result = request("/healthz")
+        self.assertEqual(status, 503)
+        self.assertFalse(json.loads(result)["ok"])
+        self.assertNotIn(b"private", result)
+        self.app.last_error = ""
         for path in ("/knowledge/a.md", "/.env", "/../index.html", "/%2e%2e/app.js",
                      "/runtime/workspace-graph.json", "/vault/vault.json", "/v2/read"):
             self.assertEqual(request(path)[0], 404)

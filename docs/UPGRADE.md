@@ -1,5 +1,9 @@
 # 0.2 升级、备份与恢复
 
+## 已安装 Linux 用户服务
+
+运行 [用户服务指南](SERVICE.md) 中的 `./backup.sh`、`./upgrade.sh` 或 `./rollback.sh`。升级与回滚各自会先备份一次。程序版本和数据恢复分别控制。下文的手工更新流程适用于前台启动器。
+
 ## 从较早的 0.2 开发提交升级
 
 停止服务和监听，先保存浏览器草稿与 VS Code 改动。保留当前版本及原始数据目录。较早 0.2 创建的 `.thoughtflow-workspace.json` 和 `nt_` ID 仍受支持。更新源码后将启动器的 `--root` 指向原工作区，避免选成另一个空目录。需要重装前端依赖时执行 `python scripts/start.py --prepare-only --rebuild`。

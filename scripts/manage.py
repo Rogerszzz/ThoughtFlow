@@ -1,0 +1,306 @@
+"""Manage one isolated ThoughtFlow 0.2 installation per Linux user."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT))
+
+from scripts import releases as rel
+from scripts.service import Service, SERVICE, atomic, require, systemctl
+
+INSTANCE = "instance.json"
+
+
+def config_home():
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    require(root.is_absolute(), "XDG_CONFIG_HOME 必须是绝对路径")
+    return root / "thoughtflow-02"
+
+
+@contextmanager
+def operation(config):
+    import fcntl
+    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (config / "operation.lock").open("a+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("已有安装、备份或升级操作正在执行") from exc
+        yield
+
+
+def directory(value):
+    path = Path(value).expanduser().absolute()
+    require(not path.is_symlink(), f"目录不能为符号链接 · {path}")
+    path = path.resolve()
+    require(path != Path("/") and not any(ord(c) < 32 or c == "\\" for c in str(path))
+            and str(path) == str(path).strip(), "无效目录")
+    return path
+
+
+def settings(args, source):
+    home = Path.home()
+    return dict(source=str(source),
+                app=str(directory(args.install_dir or home / ".local/share/thoughtflow-02")),
+                data=str(directory(args.data_dir or home / "data/thoughtflow-02")),
+                backups=str(directory(args.backup_dir or home / "backup/thoughtflow-02")),
+                port=args.port if args.port is not None else 17839, daily=None)
+
+
+def free_port(port):
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError as exc:
+            raise RuntimeError(f"本机端口不可用 · {port}") from exc
+
+
+class Installation:
+    def __init__(self, config, info):
+        self.config = config
+        self.info = info
+        self.app = directory(info["app"])
+        self.data = directory(info["data"])
+        self.backups = directory(info["backups"])
+        self.source = Path(info["source"])
+        roots = (self.app, self.data, self.backups, self.source, config.resolve())
+        for path in roots[:3]:
+            require(not any((p / rel.MARKER).exists() or (p / "vault/vault.json").exists()
+                            for p in path.parents), f"请勿在其他工作区内安装 · {path}")
+        for i, path in enumerate(roots):
+            for other in roots[i + 1:]:
+                require(not (path.is_relative_to(other) or other.is_relative_to(path)),
+                        f"程序、源码、数据、配置和备份目录须相互独立 · {path} · {other}")
+        require(1 <= info["port"] <= 65535, "服务端口应为 1 至 65535")
+        self.releases = self.app / "releases"
+        self.journal = self.app / ".switch.json"
+        self.service = Service(config, self.app, self.data, info["port"])
+
+    def save(self):
+        rel.save(self.config / INSTANCE, self.info)
+
+    def current(self):
+        release = rel.linked(self.app, "current")
+        require(release, "找不到当前版本")
+        return release
+
+    def verify_data(self):
+        rel.validate_data(self.data, self.info["vault"])
+
+    def prepare(self, local, commit):
+        sha = rel.source_commit(self.source, local=local, commit=commit)
+        print(f"准备独立版本 · {sha}", flush=True)
+        return rel.build(self.source, self.releases, sha)
+
+    def snapshot(self, release, purpose):
+        self.verify_data()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        dest = self.backups / f"{stamp}-{purpose}-{release.name[:12]}"
+        rel.copy(release, self.data, dest)
+        rel.validate_data(dest, self.info["vault"])
+        print(f"备份已校验 · {dest}", flush=True)
+        return dest
+
+    def install(self):
+        unit = self.service.units / SERVICE
+        require(self.service.inspect(allow_missing=True) is None and not unit.exists(),
+                f"已有同名服务 · {SERVICE}")
+        free_port(self.service.port)
+        app_id = self.app / ".managed.json"
+        if self.app.exists() and any(self.app.iterdir()):
+            require(app_id.is_file() and rel.read(app_id) == self.info, "安装目录非空或属于其他实例")
+        if self.data.exists() and any(self.data.iterdir()):
+            rel.validate_data(self.data)
+        self.app.mkdir(parents=True, exist_ok=True)
+        rel.save(app_id, self.info)
+        self.backups.mkdir(parents=True, exist_ok=True)
+        require(not (self.backups / rel.MARKER).exists() and not (self.backups / "vault/vault.json").exists(),
+                "备份目录不能是工作区")
+        release = self.prepare(True, None)
+        if not self.data.exists() or not any(self.data.iterdir()):
+            rel.run(rel.python(release), "-m", "thoughtflow", "--root", self.data, "workspace", "init",
+                    cwd=release)
+        self.info["vault"] = rel.validate_data(self.data)
+        backup = self.snapshot(release, "install")
+        rel.probe(release, backup, self.info["vault"])
+        rel.point(self.app, "current", release)
+        try:
+            atomic(unit, self.service.service_text())
+            systemctl("daemon-reload")
+            self.service.start(release)
+            systemctl("enable", SERVICE)
+            self.save()
+        except (Exception, KeyboardInterrupt):
+            if unit.is_file() and unit.read_text(encoding="utf8") == self.service.service_text():
+                systemctl("stop", SERVICE)
+                systemctl("disable", SERVICE)
+                unit.unlink()
+                systemctl("daemon-reload")
+            raise
+        self.status()
+
+    def status(self):
+        current = self.current()
+        previous = rel.linked(self.app, "previous")
+        props = self.service.inspect()
+        running = props["ActiveState"] == "active"
+        healthy = running and self.service.healthy(current)
+        stamp = rel.read(current / rel.STAMP)
+        print(f"服务 {SERVICE} · {props['ActiveState']} · PID {props.get('MainPID', '0')}")
+        print(f"当前 {stamp['version']} · {current.name}")
+        print(f"上一版 {previous.name if previous else '无'}")
+        print(f"本机 http://127.0.0.1:{self.service.port}/ · 健康检查 "
+              + ("通过" if healthy else "失败" if running else "未运行"))
+        print(f"工作区 {self.data}\n备份目录 {self.backups}")
+        print("每日备份 " + ((self.info["daily"] + " 北京时间") if self.info["daily"] else "未启用"))
+        require(not self.journal.exists(), "维护操作中断，请运行 ./rollback.sh 恢复")
+        require(props["ActiveState"] == "inactive" or healthy, "服务尚未就绪")
+
+    def timer(self, at):
+        before = self.info["daily"]
+        if before == at:
+            print("备份时间配置未变")
+            return
+        self.service.configure_timer(before, at)
+        self.info["daily"] = at
+        try:
+            self.save()
+        except (Exception, KeyboardInterrupt):
+            self.info["daily"] = before
+            self.service.configure_timer(at, before)
+            raise
+        print(f"每日备份已设为北京时间 {at}" if at else "每日备份已停止")
+
+    def begin(self, current, active):
+        previous = rel.linked(self.app, "previous")
+        record = dict(current=current.name, previous=previous.name if previous else None, active=active)
+        rel.save(self.journal, record)
+
+    def recover(self):
+        job = rel.read(self.journal)
+        old = rel.checked(self.releases, job["current"])
+        prev = rel.checked(self.releases, job["previous"]) if job["previous"] else None
+        self.service.stop()
+        rel.point(self.app, "current", old)
+        rel.point(self.app, "previous", prev)
+        if job["active"]:
+            self.service.start(old)
+        self.journal.unlink()
+        print(f"已恢复维护前的程序与启停状态 · {old.name}", flush=True)
+
+    def maintain(self, purpose, target=None):
+        """Back up before every switch. Never rewind the user's live Markdown."""
+        current = self.current()
+        if target == current:
+            print(f"已经是目标版本 · {current.name}")
+            return
+        self.verify_data()
+        active = self.service.running()
+        self.begin(current, active)
+        try:
+            if active:
+                self.service.stop()
+            backup = self.snapshot(current, purpose)
+            if target:
+                rel.probe(target, backup, self.info["vault"])
+                rel.point(self.app, "current", target)
+                rel.point(self.app, "previous", current)
+            if active:
+                self.service.start(target or current)
+            self.journal.unlink()
+        except (Exception, KeyboardInterrupt):
+            print("维护失败，尝试恢复原程序和运行状态", file=sys.stderr)
+            self.recover()
+            raise
+        if target:
+            print(f"版本已切换 · {target.name}" + ("" if active else " · 保持停止，启动时检查健康状态"))
+
+    def dispatch(self, args):
+        cmd = args.command
+        if cmd == "status":
+            self.status()
+            return
+        if cmd == "stop":
+            self.service.stop()
+            print("服务已停止")
+            return
+        if self.journal.exists():
+            require(cmd == "rollback", "维护操作中断，请先运行 ./rollback.sh 恢复")
+            self.recover()
+            return
+        if cmd == "backup" and (args.daily or args.disable_daily):
+            self.timer(args.daily)
+            return
+        if cmd == "backup" and args.scheduled:
+            require(self.info["daily"], "每日备份未启用")
+        self.verify_data()
+        if cmd == "start":
+            self.service.start(self.current())
+            self.status()
+        elif cmd == "backup":
+            self.maintain("daily" if args.scheduled else "manual")
+        elif cmd == "upgrade":
+            self.maintain("upgrade", self.prepare(args.local, args.commit))
+        elif cmd == "rollback":
+            target = rel.linked(self.app, "previous")
+            require(target, "尚无可回滚版本")
+            self.maintain("rollback", target)
+
+
+def parser():
+    p = argparse.ArgumentParser(description="ThoughtFlow 0.2 · Linux 用户服务")
+    commands = p.add_subparsers(dest="command", required=True)
+    install = commands.add_parser("install", help="从本仓库已提交的 HEAD 安装并启动")
+    for option in ("install-dir", "data-dir", "backup-dir"):
+        install.add_argument("--" + option, type=Path)
+    install.add_argument("--port", type=int)
+    for verb in ("start", "stop", "status", "rollback"):
+        commands.add_parser(verb)
+    group = commands.add_parser("upgrade").add_mutually_exclusive_group()
+    group.add_argument("--local", action="store_true", help="使用当前仓库已提交的 HEAD")
+    group.add_argument("--commit", help="使用本仓库已有的完整提交号")
+    backup = commands.add_parser("backup").add_mutually_exclusive_group()
+    backup.add_argument("--daily", metavar="HH:MM", help="开启每日离线备份，北京时间")
+    backup.add_argument("--disable-daily", action="store_true", help="停用定时器")
+    backup.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
+    return p
+
+
+def main():
+    args = parser().parse_args()
+    require(sys.platform == "linux" and sys.version_info >= (3, 12), "用户服务需要 Linux 和 Python 3.12+")
+    os.umask(0o077)
+    config = config_home()
+    with operation(config):
+        path = config / INSTANCE
+        if args.command == "install" and not path.exists():
+            Installation(config, settings(args, PROJECT)).install()
+            return
+        require(path.is_file(), "尚未安装 0.2 用户服务，请先运行 ./install.sh")
+        installation = Installation(config, rel.read(path))
+        if args.command == "install":
+            wanted = settings(args, PROJECT)
+            require(wanted["source"] == installation.info["source"], "此用户已从其他源码目录安装")
+            for key, opt in (("app", "install_dir"), ("data", "data_dir"), ("backups", "backup_dir"),
+                             ("port", "port")):
+                if getattr(args, opt) is not None:
+                    require(wanted[key] == installation.info[key], "已有不同的安装配置，未修改")
+            installation.status()
+            return
+        installation.dispatch(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        sys.exit(f"ThoughtFlow · {exc}")
+    except KeyboardInterrupt:
+        sys.exit("操作已中止")

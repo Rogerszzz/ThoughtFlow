@@ -1,10 +1,10 @@
 # 0.2 本机启动与排错
 
-此版只绑定 `127.0.0.1`，没有网页登录。请在可信的单人电脑运行。没有 systemd、Nginx 或云端安装步骤，不要转发到公网。旧服务器的生命周期与本分支无关。
+此版只绑定 `127.0.0.1`，没有网页登录。请在可信的单人电脑运行。本文介绍前台模式。Linux 常驻运行、定时备份和版本切换见[用户服务](SERVICE.md)。启动器不修改 Nginx，请勿直接转发到公网。
 
 ## 使用启动器
 
-在仓库根目录执行。Windows 可以直接运行 [Start.cmd](../Start.cmd) 或 [Example.cmd](../Example.cmd)。Linux 和 macOS 可使用 [start.sh](../start.sh) 或 [example.sh](../example.sh)。四个入口都调用 [start.py](../scripts/start.py)。
+在仓库根目录执行。Windows 可以直接运行 [Start.cmd](../Start.cmd) 或 [Example.cmd](../Example.cmd)。Linux 和 macOS 可使用 [start.sh](../start.sh) 或 [example.sh](../example.sh)。前台入口都调用 [start.py](../scripts/start.py)。若已安装 0.2 用户服务，无参数 `./start.sh` 管理后台服务，`./start.sh --local` 明确选择前台模式。
 
 ```sh
 python scripts/start.py --prepare-only
