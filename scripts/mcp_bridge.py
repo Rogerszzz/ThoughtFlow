@@ -4,6 +4,8 @@ from getpass import getpass
 from http.client import HTTPConnection, HTTPException
 import json
 import os
+import re
+import stat
 import sys
 
 VERSION = "2025-11-25"
@@ -75,12 +77,29 @@ class Client:
                 sys.stdout.buffer.flush()
 
 
+def file_token(path):
+    """For a POSIX tunnel service with a dedicated, owner-only credential file."""
+    if os.name != "posix" or not os.path.isabs(path):
+        raise ValueError("令牌文件只接受 POSIX 绝对路径，其他平台请使用环境变量")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or
+                info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 128):
+            raise ValueError("令牌文件须归运行用户所有，只允许本人读取")
+        value = stream.read(129).strip()
+        if not re.fullmatch(rb"tf2_[a-zA-Z0-9_-]{43}", value):
+            raise ValueError("请使用工作台生成的独立令牌")
+        return value.decode("ascii")
+
+
 def main():
     p = argparse.ArgumentParser(description="连接已启动的本机 ThoughtFlow 服务")
     p.add_argument("--port", type=int, default=17839)
     p.add_argument("--check", action="store_true", help="查看已授权工具，不访问笔记或提交草稿")
+    p.add_argument("--token-file", help="隧道使用的独立令牌文件，仅 POSIX，建议权限 600")
     args = p.parse_args()
-    token = os.environ.get("THOUGHTFLOW_MCP_TOKEN")
+    token = file_token(args.token_file) if args.token_file else os.environ.get("THOUGHTFLOW_MCP_TOKEN")
     if not token and args.check and sys.stdin.isatty():
         token = getpass("MCP 令牌（输入时不显示） ")
     if not token:

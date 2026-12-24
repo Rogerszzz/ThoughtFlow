@@ -80,6 +80,20 @@ def check_docs(manifest):
     require(sorted(names) == sorted(documented_tools), "MCP 文档与实现不一致")
     config = json.loads(read(ROOT / "examples/mcp-stdio.json"))["mcpServers"]["thoughtflow"]
     require(config["args"][-2:] == ["--port", "17839"] and "env" not in config, "MCP 示例配置")
+    for style in ("oauth", "bearer"):
+        path = ROOT / "examples" / f"opencode-{style}.json"
+        entry = json.loads(read(path))["mcp"]["servers"]["thoughtflow"]
+        require(entry["url"] == "https://mcp.example.com/mcp", path.name)
+        if style == "oauth":
+            require(entry["oauth"]["redirect_uri"] in read(DOCS / "REMOTE_MCP.md"), "OAuth 回调示例")
+        else:
+            require(entry["headers"]["Authorization"] == "Bearer {env:THOUGHTFLOW_MCP_TOKEN}", "外部令牌示例")
+    for script in ("scripts/remote_mcp.py", "scripts/check_remote.py", "scripts/mcp_bridge.py"):
+        subprocess.run([sys.executable, script, "--help"], cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+    if sys.platform == "linux":
+        launcher = ROOT / "examples/tunnel-stdio.sh"
+        require(os.access(launcher, os.X_OK), launcher.name)
+        subprocess.run(["sh", "-n", str(launcher)], check=True)
     print(f"{len(names)} 个 MCP 工具 · {len(docs)} 份文档 · {len(rows)} 项验收映射 · {len(documented)} 条命令", flush=True)
 
 
@@ -120,8 +134,9 @@ def main():
                        env={**os.environ, "PYTHON": sys.executable})
     if args.mcp:
         sdk = os.getenv("THOUGHTFLOW_MCP_TEST_PYTHON") or sys.executable
-        subprocess.run([sdk, "tests/mcp_sdk_smoke.py"], cwd=ROOT, check=True, timeout=90,
-                       env={**os.environ, "THOUGHTFLOW_PYTHON": sys.executable})
+        for test in ("mcp_sdk_smoke.py", "oauth_sdk_smoke.py"):
+            subprocess.run([sdk, "tests/" + test], cwd=ROOT, check=True, timeout=90,
+                           env={**os.environ, "THOUGHTFLOW_PYTHON": sys.executable})
     if args.service:
         subprocess.run([sys.executable, "tests/service_smoke.py"], cwd=ROOT, check=True)
     print(f"ThoughtFlow {VERSION} 校验通过")

@@ -18,7 +18,8 @@ def check_copy(root):
     with owner(ws.store), make_server(ws, 0) as server:
         app = server.app
         check(app.synced is not None and not app.last_error, app.last_error or "扫描失败")
-        check(not app.gateway.clients, "校验副本不应包含 MCP 授权")
+        check(not app.gateway.clients and not app.authorization.site and
+              not (ws.store.runtime / "remote-oauth.sqlite").exists(), "副本不应包含远程入口或 MCP 授权")
         app.call("review/list", {})
         check(not app.mentor.state.get("fault"), "导师配置校验失败")
         check(app.mentor.state["schedule"].get("due") is None, "校验副本的定时分析未暂停")

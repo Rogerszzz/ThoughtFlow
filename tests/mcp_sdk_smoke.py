@@ -58,7 +58,15 @@ async def check(root):
                 await exercise(r, w)
         env["THOUGHTFLOW_MCP_TOKEN"] = access["token"]
         bridge = ["scripts/mcp_bridge.py", "--port", port]
-        server = StdioServerParameters(command=PYTHON, args=bridge, cwd=ROOT, env=env)
+        # Exercise the same restricted token-file option used by the tunnel wrapper on Linux.
+        stdio = bridge.copy()
+        stdio_env = env.copy()
+        if os.name == "posix":
+            token_file = root / "temp.token"
+            token_file.touch(mode=0o600)
+            token_file.write_text(stdio_env.pop("THOUGHTFLOW_MCP_TOKEN"), encoding="ascii")
+            stdio += ["--token-file", str(token_file)]
+        server = StdioServerParameters(command=PYTHON, args=stdio, cwd=ROOT, env=stdio_env)
         async with stdio_client(server) as (r, w):
             await exercise(r, w)
         subprocess.run([PYTHON, *bridge, "--check"], cwd=ROOT, env=env, check=True)

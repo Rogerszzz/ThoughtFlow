@@ -70,9 +70,15 @@ TOOLS = [
 ]
 
 
+def required_scopes(tool_name):
+    needed = {"memory" if tool_name.endswith("_memory") else "notes"}
+    if tool_name.startswith("propose_"):
+        needed.add("submit")
+    return needed
+
+
 def permitted(tool_name, scopes):
-    needed = "memory" if tool_name.endswith("_memory") else "notes"
-    return needed in scopes and (not tool_name.startswith("propose_") or "submit" in scopes)
+    return required_scopes(tool_name).issubset(scopes)
 
 
 def validate(key, value, rule):
@@ -142,7 +148,8 @@ class Gateway:
             except RuntimeError as exc:
                 raise Error(str(exc)) from exc
         if action == "clients":
-            return [dict(id=c["id"], name=c["name"], scopes=c["scopes"], created=c["created"])
+            return [dict(id=c["id"], name=c["name"], scopes=c["scopes"], created=c["created"],
+                         remote=bool(self.app.authorization.site and c.get("site") == self.app.authorization.site))
                     for c in self.clients]
         if action == "issue":
             name = field(data.get("name"), 50)
@@ -154,6 +161,9 @@ class Gateway:
             secret = "tf2_" + secrets.token_urlsafe(32)
             entry = dict(id=uid("mc"), name=name, scopes=sorted(set(scopes)), created=now(),
                          hash=digest(secret.encode()))
+            if data.get("remote") is True:
+                check(self.app.authorization.site, "请先启用远程接入", 409)
+                entry["site"] = self.app.authorization.site
             clients = [*self.clients, entry]
             result = dict(id=entry["id"], token=secret)
         else:
@@ -165,11 +175,13 @@ class Gateway:
         self.clients = clients
         return result
 
-    def client(self, token):
+    def client(self, token, remote=None):
+        if remote and isinstance(token, str) and token.startswith("tfat_"):
+            return remote.principal(token)
         check(isinstance(token, str) and re.fullmatch(r"tf2_[a-zA-Z0-9_-]{43}", token), "需要访问令牌", 401)
         key = digest(token.encode())
         found = next((c for c in self.clients if secrets.compare_digest(c["hash"], key)), None)
-        check(found, "访问令牌已失效", 401)
+        check(found and (not remote or found.get("site") == remote.site), "访问令牌已失效", 401)
         return found
 
     def call_tool(self, client, name, data):
@@ -212,9 +224,9 @@ class Gateway:
             return page(rows, args)
         return app.reviews.propose(client, name.removeprefix("propose_"), args)
 
-    def rpc(self, token, message):
+    def rpc(self, token, message, remote=None):
         with self.app.lock:
-            client = self.client(token)
+            client = self.client(token, remote)
             if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
                 return failure(None, -32600, "无效 JSON-RPC 消息")
             method, params, rid = message.get("method"), message.get("params", {}), message.get("id")
@@ -255,11 +267,12 @@ def failure(rid, code, message):
     return dict(jsonrpc="2.0", id=rid, error=dict(code=code, message=message))
 
 
-def respond(handler):
+def respond(handler, remote=None):
     """One JSON response per request. No SSE stream, cookies or browser session."""
     headers = handler.headers
     origins = headers.get_all("Origin", [])
-    check(not origins or origins == ["http://" + handler.server.host], "拒绝跨站 MCP 请求", 403)
+    origin = remote.origin if remote else "http://" + handler.server.host
+    check(not origins or origins == [origin], "拒绝跨站 MCP 请求", 403)
     if handler.command != "POST":
         return handler.reply(405, b"", extra={"Allow": "POST"})
     auth = headers.get_all("Authorization", [])
@@ -268,7 +281,7 @@ def respond(handler):
     try:
         # Authenticate before accepting a body and again under the workspace lock after reading.
         with gateway.app.lock:
-            gateway.client(token)
+            gateway.client(token, remote)
         check(headers.get("MCP-Protocol-Version", VERSIONS[0]) in VERSIONS, "协议版本不支持")
         check(headers.get_content_type() == "application/json", "需要 application/json", 415)
         check(not headers.get_all("Transfer-Encoding") and len(headers.get_all("Content-Length", [])) == 1,
@@ -280,11 +293,32 @@ def respond(handler):
             dumps(message).encode("utf8")
         except (ValueError, RecursionError):
             return handler.reply(400, failure(None, -32700, "JSON 编码无效"))
-        result = gateway.rpc(token, message)
+        # Re-check authority after reading the body. Remote OAuth clients can use
+        # an insufficient-scope challenge to initiate a separate consent flow.
+        missing = None
+        with gateway.app.lock:
+            if (remote and isinstance(message, dict) and message.get("method") == "tools/call"
+                    and "id" in message and isinstance(message.get("params"), dict)):
+                client = gateway.client(token, remote)
+                name = message["params"].get("name")
+                if any(t["name"] == name for t in TOOLS) and not permitted(name, client["scopes"]):
+                    missing = " ".join(sorted(required_scopes(name)))
+            if not missing:
+                result = gateway.rpc(token, message, remote)
+        if missing:
+            challenge = (f'Bearer error="insufficient_scope", scope="{missing}", '
+                         f'resource_metadata="{remote.origin}/.well-known/oauth-protected-resource/mcp"')
+            return handler.reply(403, failure(None, -32003, "该工具未获授权"),
+                                 extra={"WWW-Authenticate": challenge})
     except Error as exc:
         if exc.status == 401:
+            challenge = 'Bearer realm="ThoughtFlow"'
+            if remote:
+                challenge += f', resource_metadata="{remote.origin}/.well-known/oauth-protected-resource/mcp"'
+                if token:
+                    challenge += ', error="invalid_token"'
             return handler.reply(401, failure(None, -32001, str(exc)),
-                                 extra={"WWW-Authenticate": 'Bearer realm="ThoughtFlow"'})
+                                 extra={"WWW-Authenticate": challenge})
         raise
     if result is None:
         return handler.reply(202, b"")

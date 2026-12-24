@@ -13,7 +13,8 @@ import webbrowser
 from .. import VERSION
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
-from . import files, mcp_api
+from . import files, mcp_api, remote
+from .oauth import Authorization
 from .mentor import Mentor
 from .review import Reviews
 
@@ -40,6 +41,7 @@ class WorkspaceApp:
         self.data = {"nodes": [], "edges": [], "issues": []}
         self.mentor = Mentor(self)
         self.reviews = Reviews(self)
+        self.authorization = Authorization(self.ws.store)
         self.gateway = mcp_api.Gateway(self)
 
     def _publish(self):
@@ -96,6 +98,8 @@ class WorkspaceApp:
         with self.lock:
             if name.startswith("review/"):
                 return self.reviews.call(name[7:], payload)
+            if name.startswith("remote/"):
+                return self.authorization.manage(name[7:], payload)
             if name.startswith("access/"):
                 return self.gateway.manage(name[7:], payload)
             if name == "refresh":
@@ -204,10 +208,12 @@ def make_server(workspace, port, dist=DIST):
 
 def serve(workspace, port, launch):
     check(0 <= port <= 65535, "端口超出范围")
-    with make_server(workspace, port) as server:
+    with make_server(workspace, port) as server, remote.listener(server.app) as upstream:
         url = f"http://{server.host}/"
         print("ThoughtFlow · Markdown 工作区", workspace.folder, flush=True)
         print("本机单人开发模式，按 Ctrl+C 退出", flush=True)
+        if upstream:
+            print(f"MCP 代理上游 · 127.0.0.1:{upstream.server_port}", flush=True)
         print(url, flush=True)
         if launch:
             webbrowser.open(url)

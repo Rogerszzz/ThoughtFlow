@@ -1,4 +1,5 @@
 import './review.css'
+import { remoteSettings } from './remote.js'
 import { $, api, esc, icon, popup, toast } from './ui.js'
 import { renderMarkdown } from './markdown.js'
 import { diff } from './editor.js'
@@ -37,18 +38,19 @@ function row(d) {
 }
 
 async function access() {
-  const clients = await api('access/clients')
+  const [clients, remote] = await Promise.all([api('access/clients'), api('remote/status')])
   const url = location.origin + '/mcp'
   const dialog = show(
     '连接外部 AI',
     `<p class="muted">本机 Streamable HTTP 地址</p><code>${esc(url)}</code>
+    <p class="muted">跨设备使用 OAuth，请前往<button class="plain" data-rv="remote">远程接入 ${icon('ArrowUpRight')}</button></p>
     ${
       clients.length
         ? `<h3>已授权的客户端</h3>${clients
             .map(
               (
                 c
-              ) => `<div class="rv-client"><div><strong>${esc(c.name)}</strong><small>${c.scopes.map((s) => grants[s]).join(' · ')}</small></div>
+              ) => `<div class="rv-client"><div><strong>${esc(c.name)}</strong><small>${c.remote ? '本机与远程' : '本机'} · ${c.scopes.map((s) => grants[s]).join(' · ')}</small></div>
       <button class="plain" data-rv="revoke" data-item="${c.id}">撤销</button></div>`
             )
             .join('')}`
@@ -62,6 +64,7 @@ async function access() {
           `<label class="check"><input type="checkbox" name="scopes" value="${key}" ${key !== 'memory' ? 'checked' : ''}>${label}</label>`
       )
       .join('')}</div>
+    ${remote.enabled ? `<label class="check"><input type="checkbox" name="remote" autocomplete="off">同时允许从远程 MCP 地址使用此令牌</label>` : ''}
     <small>读取笔记会开放全库正文。开启记忆权限后，客户端可以读取全部已确认记忆。提交草稿只适用于勾选的类别。</small>
     <div class="foot"><button class="primary" type="submit">生成令牌</button></div></form>`,
     false
@@ -72,11 +75,17 @@ async function access() {
     const data = new FormData(form)
     form.querySelector('button').disabled = true
     try {
-      const client = await api('access/issue', { name: data.get('name'), scopes: data.getAll('scopes') })
+      const allowRemote = remote.enabled && data.has('remote')
+      const client = await api('access/issue', {
+        name: data.get('name'),
+        scopes: data.getAll('scopes'),
+        ...(allowRemote ? { remote: true } : {}),
+      })
       if (!dialog.open || !form.isConnected) return
       show(
         '连接 ' + data.get('name'),
-        `<label>服务地址<input readonly value="${esc(url)}"></label>
+        `<label>${allowRemote ? '本机 MCP 地址' : '本机 MCP 地址（令牌仅限本机）'}<input readonly value="${esc(url)}"></label>
+      ${allowRemote ? `<label>远程 MCP 地址<input readonly value="${esc(remote.origin)}/mcp"></label>` : ''}
       <label>访问令牌（仅显示一次）<input id="rv-secret" type="password" readonly autocomplete="off"></label>
       <small>在客户端将令牌设置为 Bearer 凭据。使用 stdio 时，通过环境变量 THOUGHTFLOW_MCP_TOKEN 提供。请勿写入笔记或提交到仓库。</small>
       <div class="foot"><button id="rv-reveal" class="plain">显示</button><button class="primary" id="rv-copy">复制令牌</button></div>`,
@@ -147,6 +156,7 @@ export function reviewDesk(sync, redraw) {
           : '暂无记录'
     return `<div class="rv-page"><div class="rv-head"><div><h1>草稿审核</h1><p class="muted">先核对内容和去向，批准后才会写入。</p></div>
       <div class="rv-actions">${demo ? '<button class="plain" data-rv="demo">载入示例草稿</button>' : ''}
+      <button class="plain" data-rv="remote">${icon('Network')}远程接入</button>
       <button class="primary" data-rv="access">${icon('Link2')}连接 AI</button></div></div>
       <div class="panel"><div class="rv-tabs">${Object.entries(states)
         .map(
@@ -357,6 +367,7 @@ export function reviewDesk(sync, redraw) {
     b.disabled = true
     try {
       if (rv === 'access') await access()
+      else if (rv === 'remote') await remoteSettings(grants)
       else if (rv === 'revoke') {
         if (!confirm('撤销后该客户端将无法再访问此库。已有草稿会保留。确认撤销？')) return
         await api('access/revoke', { id: item })

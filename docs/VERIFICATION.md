@@ -42,8 +42,14 @@ Windows PowerShell 第二行改用 `.\.venv-02\Scripts\python.exe scripts/verify
 ```sh
 python -m venv "$HOME/.venvs/thoughtflow-mcp-check"
 sdk="$HOME/.venvs/thoughtflow-mcp-check/bin/python"
-"$sdk" -m pip install "mcp==1.30.0"
+"$sdk" -m pip install "mcp==1.30.0" "cryptography==51.0.1"
 THOUGHTFLOW_MCP_TEST_PYTHON="$sdk" .venv-02/bin/python scripts/verify.py --mcp
 ```
 
-[互通脚本](../tests/mcp_sdk_smoke.py)只启动临时示例库，分别初始化两种连接、发现工具、检索和读取，运行检查命令后重复提交四类草稿，比对所有 Markdown 字节没有改变，最后撤销授权。可将 `--mcp --browser --service` 一起使用。此验证不使用真实云模型，也不验证旧版插件、OAuth 或外网。
+[互通脚本](../tests/mcp_sdk_smoke.py)只启动临时示例库，分别初始化两种连接、发现工具、检索和读取，运行检查命令后重复提交四类草稿，比对所有 Markdown 字节没有改变，最后撤销授权。可将 `--mcp --browser --service` 一起使用。本机演练不使用真实云模型、旧版插件或外网。远程 OAuth 的本地测试见下文。
+
+## 远程 MCP 与 OAuth
+
+默认检查包含[远程接口和授权边界](../tests/test_remote_mcp.py)、[诊断脚本和代理模板](../tests/test_remote_check.py)。校验回调匹配、权限缩减、拒绝授权、错误资源、错配的 PKCE、凭据过期、刷新重放、撤销、重启、独立恢复以及远程与本机端口的隔离。浏览器检查新增[配对码与授权界面](../workspace-ui/test/remote.mjs)。服务演练会核对升级和回滚后的远程绑定以及备份排除项。
+
+`--mcp` 还运行 [OAuth SDK 演练](../tests/oauth_sdk_smoke.py)。它生成临时测试证书，通过本机 TLS 测试代理访问真实的独立上游，验证 SDK 自动发现、注册、授权、刷新、草稿、诊断与撤销。SDK 环境需安装 `cryptography`。此项用 HTTP 客户端模拟浏览器确认，不需要真实 Nginx 或 OpenAI 凭据。它不能替代实际域名、云端客户端和 Tunnel 的联调。

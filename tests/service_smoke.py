@@ -192,6 +192,28 @@ def exercise(tmp, mgr):
     assert str(aged) in run("./cleanup.sh") and aged.is_dir()
     run("./cleanup.sh", "--apply")
     assert not aged.exists() and latest.is_dir() and mgr.child.pid == pid
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        upstream = s.getsockname()[1]
+    run("./stop.sh")
+    run(sys.executable, "scripts/remote_mcp.py", "configure", "--root", data, "--port", str(upstream),
+        "--origin", "https://mcp.example.com", "--redirect-uri", "http://127.0.0.1:35432/callback")
+    run("./start.sh")
+    assert post("/v2/remote/status", {})["enabled"]
+    remote_token = post("/v2/access/issue", dict(name="外部演练", scopes=["notes"], remote=True))["token"]
+
+    def check_remote():
+        conn = HTTPConnection("127.0.0.1", upstream, timeout=5)
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + remote_token,
+                   "Host": "mcp.example.com", "X-Forwarded-Proto": "https"}
+        try:
+            conn.request("POST", "/mcp", json.dumps(dict(jsonrpc="2.0", method="tools/list", id=1)), headers)
+            reply = conn.getresponse()
+            assert reply.status == 200 and len(json.load(reply)["result"]["tools"]) == 4
+        finally:
+            conn.close()
+
+    check_remote()
     run("./backup.sh", "--daily", "03:30")
     assert TIMER in mgr.enabled
     if shutil.which("systemd-analyze"):
@@ -205,6 +227,8 @@ def exercise(tmp, mgr):
     daily, = backups.glob("*-daily-*")
     assert (daily / "runtime/reviews.sqlite").is_file()
     assert not (daily / "runtime/mcp-access.json").exists()
+    assert not (daily / "runtime/remote-oauth.sqlite").exists()
+    assert not (daily / "runtime/remote-mcp.json").exists()
     run("./backup.sh", "--disable-daily")
     assert TIMER not in mgr.enabled
     note = data / "knowledge/实验记录.md"
@@ -236,6 +260,7 @@ def exercise(tmp, mgr):
     assert not mgr.active() and (app / "current").resolve().name == second
     run("./start.sh")
     assert mgr.active() and note.read_bytes() == after
+    check_remote()
     assert post("/v2/review/detail", dict(id=draft))["state"] == "pending"
     assert post("/mcp", message, token)["result"]["structuredContent"]["draft_id"] == draft
     assert not (data / "knowledge/接入演练.md").exists()

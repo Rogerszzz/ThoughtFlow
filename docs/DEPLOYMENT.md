@@ -20,7 +20,7 @@ python scripts/start.py --example --no-browser
 | `--prepare-only` | 只安装环境和构建网页，不启动服务，不创建知识库 |
 | `--rebuild` | 重新检查并安装 Python 与前端依赖，重新构建静态资源 |
 | `--no-browser` | 仅在终端打印本机 URL |
-| `--port 17842` | 改用指定端口。传入 0 可自动分配空闲端口 |
+| `--port 17843` | 改用指定端口。传入 0 可自动分配空闲端口 |
 
 首次准备需要 Python 3.12、venv、pip、SQLite FTS5、Node.js 20+ 和 npm。脚本跟踪依赖和网页源码的内容变化。仓库移动、解释器升级或前端资源不全时可以重新准备。Linux 可通过 `PYTHON` 指定 Python 解释器。Windows 启动器首选 `py -3`，也可以手动调用指定解释器。
 
@@ -49,3 +49,5 @@ python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace serve
 ## 接入外部 AI
 
 服务启动后打开「草稿审核 → 连接 AI」。个人库与示例库的地址和授权分别管理。共享现有工作台进程，不需要额外启动数据库、模型或 MCP 守护进程。详见 [HTTP、stdio 与权限](MCP.md)。
+
+跨设备使用请按[远程接入](REMOTE_MCP.md)选用 OpenAI 私有隧道或 HTTPS 入口。配置脚本须对正确的工作区执行。HTTPS 入口只额外监听本机上游，默认端口为 17842。工作台与上游不能选同一端口。

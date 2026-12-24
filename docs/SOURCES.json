@@ -12,7 +12,14 @@
     "examples/demo_model.py",
     "examples/mcp_demo.py",
     "scripts/mcp_bridge.py",
-    "tests/mcp_sdk_smoke.py"
+    "tests/mcp_sdk_smoke.py",
+    "tests/oauth_sdk_smoke.py",
+    "scripts/remote_mcp.py",
+    "scripts/check_remote.py",
+    "examples/tunnel-stdio.sh",
+    "examples/nginx/thoughtflow-mcp.conf",
+    "examples/opencode-oauth.json",
+    "examples/opencode-bearer.json"
   ],
   "service": ["install", "start", "stop", "status", "upgrade", "rollback", "backup", "cleanup"],
   "cli": [

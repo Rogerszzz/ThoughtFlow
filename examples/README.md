@@ -21,3 +21,14 @@ python examples/demo_model.py
 - [stdio 配置模板](mcp-stdio.json)默认为个人库端口，请按[接入文档](../docs/MCP.md)修改解释器、脚本路径和端口。模板不包含令牌。
 
 两种演练使用相同的轨迹与振动主题。已改名、已存在相同路径或已经引用目标时可能拒绝建议，请保留当前示例，另选新目录体验。
+
+## 连接其他设备
+
+| 场景 | 示例 |
+| --- | --- |
+| OpenCode V2 通过 OAuth 连接 | [opencode-oauth.json](opencode-oauth.json)，示例回调为 `http://127.0.0.1:35432/callback` |
+| OpenCode V2 使用独立令牌 | [opencode-bearer.json](opencode-bearer.json)，从环境读取已获远程授权的凭据 |
+| 专用 HTTPS 代理 | [thoughtflow-mcp.conf](nginx/thoughtflow-mcp.conf)，上游指向 17842 |
+| OpenAI Secure MCP Tunnel | [tunnel-stdio.sh](tunnel-stdio.sh)，只连接本机 17839，需准备专用令牌文件 |
+
+以上模板默认不启用。请按[远程接入说明](../docs/REMOTE_MCP.md)替换自己的地址、回调和端口。两个 OpenCode 示例二选一，不要直接覆盖已有配置。

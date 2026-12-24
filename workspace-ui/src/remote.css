@@ -1,0 +1,76 @@
+.rv-actions {
+  flex-wrap: wrap;
+}
+.remote-endpoint {
+  padding: 15px;
+  background: #eff7f3;
+  border-radius: 12px;
+}
+.remote-endpoint h2 {
+  font-size: 15px;
+  color: var(--deep);
+}
+.remote-endpoint > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 0;
+}
+.remote-endpoint #remote-url {
+  background: transparent;
+  padding: 0;
+}
+#popup .remote-command {
+  display: block;
+  padding: 12px;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+#popup .remote fieldset {
+  padding: 0;
+  margin: 0 0 14px;
+  border: 0;
+  min-width: 0;
+}
+#popup .remote legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+#popup .remote label.check {
+  margin-bottom: 4px;
+  font-weight: 400;
+}
+#popup .remote label.check > span {
+  font-family: monospace;
+  font-size: 13px;
+}
+#popup .remote input[type='radio'],
+#popup .remote input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--brand);
+}
+#popup .remote .foot {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.remote-clients {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.remote-clients .rv-client:last-child {
+  border-bottom: 0;
+}
+#popup #remote-code {
+  color: var(--deep);
+  font-family: monospace;
+  font-size: 18px;
+  background: #f6faf8;
+}

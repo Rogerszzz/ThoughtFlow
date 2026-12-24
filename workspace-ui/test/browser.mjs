@@ -1,4 +1,5 @@
 // Run from workspace-ui after npm run build. Uses only a disposable local vault.
+import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
 import { chromium } from 'playwright'
 import { spawn, execFileSync } from 'node:child_process'
@@ -17,6 +18,27 @@ const folder = join(root, 'knowledge')
 let server, browser, provider
 try {
   execFileSync(python, [...cmd, 'init'], { cwd, env })
+  const port = execFileSync(
+    python,
+    ['-c', "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])"],
+    { cwd, env, encoding: 'utf8' }
+  ).trim()
+  execFileSync(
+    python,
+    [
+      'scripts/remote_mcp.py',
+      'configure',
+      '--root',
+      root,
+      '--origin',
+      'https://mcp.example.com',
+      '--port',
+      port,
+      '--redirect-uri',
+      'http://127.0.0.1:35432/callback',
+    ],
+    { cwd, env }
+  )
   const a = join(folder, '四阶轨迹.md'),
     b = join(folder, '输入整形.md')
   const initial =
@@ -229,6 +251,7 @@ try {
   await click('关闭')
   assert.equal(await disk(), external + '\r\n保留网页草稿')
   await exerciseReviews(p, url, folder)
+  await exerciseRemote(p, url)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'
