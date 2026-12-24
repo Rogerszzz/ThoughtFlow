@@ -45,3 +45,7 @@ python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace serve
 - 端口被占用时换端口。出现写入锁错误时，检查同一工作区是否另开了 `serve` 或 `watch`。关闭网页不会终止进程。
 - 页面提示无法同步时，先在外部编辑器修复报错文件的 YAML 或重复 ID，再刷新目录。先下载尚未保存的网页草稿。
 - 页面资源不全时，在项目根目录执行 `python scripts/start.py --prepare-only --rebuild`。模型连接、密钥和时区见 [导师配置](MENTOR.md)。
+
+## 接入外部 AI
+
+服务启动后打开「草稿审核 → 连接 AI」。个人库与示例库的地址和授权分别管理。共享现有工作台进程，不需要额外启动数据库、模型或 MCP 守护进程。详见 [HTTP、stdio 与权限](MCP.md)。

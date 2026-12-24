@@ -122,6 +122,27 @@ class Workspace:
     def indexed_stamps(self):
         return {p: entry[0] for p, entry in self._cache.items()}
 
+    def preview_links(self, note_id, path, body):
+        """Resolve just this draft with the same aliases as the published graph."""
+        refs = links.references(body)
+        if not refs:
+            return []
+        notes = {oid: dict(n, refs=[]) for _, oid, n in self._cache.values()}
+        if note_id:
+            check(note_id in notes, "原笔记不在当前知识库", 409)
+            notes[note_id]["refs"] = refs
+        else:
+            files.new_path(path)
+            note_id = "draft"
+            notes[note_id] = dict(path=path, previous=[], rev=0, refs=refs)
+        nodes = links.graph(notes)["nodes"]
+        node = next(n for n in nodes if n["id"] == note_id)
+        return [link for link in node["links"] if link["target"] != note_id]
+
+    def check_links(self, note_id, body, targets):
+        resolved = {link["target"] for link in self.preview_links(note_id, None, body)}
+        check(set(targets) <= resolved, "建议的链接无法唯一定位，请检查同名、旧路径或未闭合的代码块", 409)
+
     def create_note(self, path, body):
         """Create only on explicit save. Never replace a path supplied by the editor."""
         _validate(self.store.root)

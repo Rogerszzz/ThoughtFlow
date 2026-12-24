@@ -30,3 +30,12 @@ area,document,test
 预览与实际清理,SERVICE.md,test_preview_matches_apply_without_writes
 异库及占用保护,SERVICE.md,test_foreign_modified_busy_and_unrecognized_are_skipped
 维护失败隔离,SERVICE.md,test_only_successful_maintenance_runs_cleanup
+MCP 接入与权限,MCP.md,test_mcp_http_and_web_boundary
+笔记读取与输入校验,MCP.md,test_mcp_read_limits_and_paths
+草稿去重及合并,WORKSPACE.md,test_mcp_proposals_deduplicate_and_merge
+审核与外部保存冲突,WORKSPACE.md,test_mcp_stale_previews_and_external_edit
+双链核对与拒绝,MCP.md,test_mcp_links_revalidate_and_reject
+记忆与独立恢复,UPGRADE.md,test_mcp_memory_scopes_and_backup
+并发审批,STORAGE.md,test_mcp_concurrent_decisions_create_once
+四类示例草稿,B01.md,test_mcp_demo_four_drafts
+旧程序备份审核数据,SERVICE.md,test_review_backup_after_program_rollback

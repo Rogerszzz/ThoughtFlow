@@ -1,5 +1,6 @@
 """Optional Linux smoke test. Real Git, builds, HTTP and CLI, isolated systemctl substitute."""
 from contextlib import contextmanager
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -156,6 +157,26 @@ def exercise(tmp, mgr):
     pid = mgr.child.pid
     run(*install)
     assert mgr.child.pid == pid
+
+    def post(path, payload, token=None):
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            else:
+                headers["X-ThoughtFlow"] = "local"
+            conn.request("POST", path, json.dumps(payload), headers)
+            response = conn.getresponse()
+            assert response.status == 200
+            return json.load(response)
+        finally:
+            conn.close()
+
+    token = post("/v2/access/issue", dict(name="演练", scopes=["notes", "submit"]))["token"]
+    message = dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(
+        name="propose_note", arguments=dict(path="接入演练.md", content="等待人工确认", reason="验证升级")))
+    draft = post("/mcp", message, token)["result"]["structuredContent"]["draft_id"]
     run("./install.sh", "--port", "18000" if port != 18000 else "18001", fails=True)
     run("./rollback.sh", fails=True)
     # Seed snapshots in the layout of the first 0.2 service release, before receipts.
@@ -181,6 +202,9 @@ def exercise(tmp, mgr):
     result = run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
     assert "已删除" in result and not latest.exists() and manual.is_dir() and initial.is_dir()
     assert mgr.active() and len(list(backups.glob("*-daily-*"))) == 1
+    daily, = backups.glob("*-daily-*")
+    assert (daily / "runtime/reviews.sqlite").is_file()
+    assert not (daily / "runtime/mcp-access.json").exists()
     run("./backup.sh", "--disable-daily")
     assert TIMER not in mgr.enabled
     note = data / "knowledge/实验记录.md"
@@ -212,9 +236,12 @@ def exercise(tmp, mgr):
     assert not mgr.active() and (app / "current").resolve().name == second
     run("./start.sh")
     assert mgr.active() and note.read_bytes() == after
+    assert post("/v2/review/detail", dict(id=draft))["state"] == "pending"
+    assert post("/mcp", message, token)["result"]["structuredContent"]["draft_id"] == draft
+    assert not (data / "knowledge/接入演练.md").exists()
     run("./stop.sh")
     assert manual.is_dir() and initial.is_dir()
-    print("PASS install, retention, timer, backups, remote upgrade, failed health, recovery and rollback",
+    print("PASS install, retention, timer, backups, remote upgrade, failed health, recovery, rollback and MCP continuity",
           flush=True)
 
 

@@ -29,12 +29,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
-    def reply(self,code,data,typ='application/json; charset=utf-8'):
+    def reply(self,code,data,typ='application/json; charset=utf-8',extra=None):
         raw=data if isinstance(data,bytes) else dumps(data).encode()
         self.send_response(code)
         self.send_header('Content-Type',typ)
         self.send_header('Content-Length',str(len(raw)))
         for name,value in self.web_headers.items():
+            self.send_header(name,value)
+        for name,value in (extra or {}).items():
             self.send_header(name,value)
         self.end_headers()
         self.wfile.write(raw)
@@ -60,6 +62,7 @@ class Handler(BaseHTTPRequestHandler):
         raise Error('页面不存在', 404)
 
     def post_route(self):
+        check(not self.headers.get_all('Authorization'), '外部授权不能用于网页操作', 403)
         n=check_post(self.path,self.headers,('http://'+self.server.host,))
         payload=json.loads(self.rfile.read(n))
         result=self.server.app.call(self.path[4:],payload)

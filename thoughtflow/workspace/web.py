@@ -13,8 +13,9 @@ import webbrowser
 from .. import VERSION
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
-from . import files
+from . import files, mcp_api
 from .mentor import Mentor
+from .review import Reviews
 
 DIST = Path(__file__).resolve().parents[2] / "workspace-ui" / "dist"
 
@@ -38,6 +39,8 @@ class WorkspaceApp:
         self.synced = None
         self.data = {"nodes": [], "edges": [], "issues": []}
         self.mentor = Mentor(self)
+        self.reviews = Reviews(self)
+        self.gateway = mcp_api.Gateway(self)
 
     def _publish(self):
         report = self.ws.graph()
@@ -91,10 +94,15 @@ class WorkspaceApp:
         if name.startswith("ai/"):
             return self.mentor.call(name, payload)
         with self.lock:
+            if name.startswith("review/"):
+                return self.reviews.call(name[7:], payload)
+            if name.startswith("access/"):
+                return self.gateway.manage(name[7:], payload)
             if name == "refresh":
                 self.refresh()
             if name in {"state", "refresh"}:
-                state = dict(token=self.token, recent=self.recent, error=self.last_error)
+                state = dict(token=self.token, recent=self.recent, error=self.last_error,
+                             reviewToken=self.reviews.token, pending=self.reviews.pending, demo=self.gateway.demo)
                 if payload.get("token") != self.token:
                     state["graph"] = self.data
                 if payload.get("mentorToken") != self.mentor.token:
@@ -136,7 +144,14 @@ class WorkspaceHandler(Handler):
         "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; "
         "frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")}
 
+    def post_route(self):
+        if self.path == "/mcp":
+            return mcp_api.respond(self)
+        return super().post_route()
+
     def get_route(self):
+        if self.path == "/mcp":
+            return mcp_api.respond(self)
         # The static root contains only build products. Never serve knowledge/
         # or the API's working directory, even via encoded paths or symlinks.
         key = urlsplit(self.path).path.lstrip("/") or "index.html"

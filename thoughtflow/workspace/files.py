@@ -116,7 +116,7 @@ def stamp_of(info: os.stat_result) -> tuple:
             info.st_ctime_ns, info.st_mode, info.st_nlink)
 
 
-def inventory(folder: Path) -> dict[str, tuple]:
+def inventory(folder: Path, directories=None) -> dict[str, tuple]:
     """A failed traversal must not be interpreted as a mass deletion."""
     result = {}
     check(not _redirected(folder.lstat()) and folder.is_dir(), "工作目录无效或为链接")
@@ -135,6 +135,8 @@ def inventory(folder: Path) -> dict[str, tuple]:
                 if stat.S_ISDIR(info.st_mode):
                     if entry.name.lower() not in SKIP_DIRS:
                         pending.append(Path(entry.path))
+                        if directories is not None:
+                            directories.add(Path(entry.path).relative_to(folder).as_posix())
                 elif (stat.S_ISREG(info.st_mode) and entry.name.lower().endswith(".md")
                       and not ARCHIVE.fullmatch(entry.name)):
                     path = Path(entry.path).relative_to(folder).as_posix()

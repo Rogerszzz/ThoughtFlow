@@ -1,4 +1,5 @@
 import './app.css'
+import { reviewDesk } from './review.js'
 import { advisor } from './mentor.js'
 import { $, api, btn, esc, icon, popup, toast } from './ui.js'
 import { indexGraph, topics, leaf } from './model.js'
@@ -17,11 +18,16 @@ let revision = 0,
   error = '',
   running
 const mentor = advisor(() => sync(false, true))
+const reviews = reviewDesk(
+  () => sync(false, true),
+  () => render(true)
+)
 const nav = [
   ['home', 'House', '首页'],
   ['library', 'NotebookText', '全部笔记'],
   ['graph', 'Network', '知识图谱'],
   ['mentor', 'Sparkles', 'AI 导师'],
+  ['review', 'Inbox', '草稿审核'],
   ['issues', 'Unlink', '链接检查'],
 ]
 const page = () => location.hash.slice(1).split('/')[0] || 'home'
@@ -48,9 +54,11 @@ function rail() {
       ${name}${
         id === 'library'
           ? `<small>${model.nodes.length}</small>`
-          : id === 'issues' && model.issues.length
-            ? `<small class="attention">${model.issues.length}</small>`
-            : ''
+          : id === 'review' && reviews.count()
+            ? `<small aria-hidden="true" class="rv-count">${reviews.count()}</small>`
+            : id === 'issues' && model.issues.length
+              ? `<small class="attention">${model.issues.length}</small>`
+              : ''
       }</button>`
       )
       .join('')}</nav>
@@ -145,7 +153,7 @@ function reading() {
     ${more.length ? '<h3 class="latest-title">最近更新</h3>' + more.map((n) => row(n)).join('') : ''}</section>`
 }
 function home() {
-  return `<div class="home">${mapPanel(model)}<div class="stack">${direction()}${reading()}</div></div>`
+  return `${reviews.banner()}<div class="home">${mapPanel(model)}<div class="stack">${direction()}${reading()}</div></div>`
 }
 const reasons = { ambiguous: '同名或旧路径冲突', missing: '未找到目标', moved: '路径已变更' }
 function suggestion(item) {
@@ -216,7 +224,10 @@ async function render(keepScroll = false) {
     }
   } else if (name === 'graph') html = mapPanel(model, null, true)
   else if (name === 'mentor') html = mentor.page()
-  else if (['library', 'issues', 'folder'].includes(name)) html = library()
+  else if (name === 'review') {
+    html = await reviews.page()
+    if (serial !== revision || $('editor').open) return
+  } else if (['library', 'issues', 'folder'].includes(name)) html = library()
   else html = home()
   rail()
   $('main').innerHTML = html
@@ -249,7 +260,11 @@ async function sync(force = false, afterSave = false) {
     try {
       const data = await api(force ? 'refresh' : 'state', { token, mentorToken: mentor.stamp() })
       const changed =
-        data.mentor || data.graph || data.error !== error || recent.join() !== data.recent.join()
+        reviews.stamp() !== data.reviewToken ||
+        data.mentor ||
+        data.graph ||
+        data.error !== error ||
+        recent.join() !== data.recent.join()
       recent = data.recent
       notice(data.error)
       if (data.graph) {
@@ -257,6 +272,7 @@ async function sync(force = false, afterSave = false) {
         token = data.token
       }
       mentor.receive(data, model)
+      reviews.receive(data, model)
       if ($('editor').open) {
         if (!afterSave) notifyEdit(model)
         return
@@ -373,6 +389,10 @@ const actions = {
   library: () => go('library'),
   issues: () => go('issues'),
   mentor: () => go('mentor'),
+  review: () => {
+    reviews.reset()
+    go('review')
+  },
   ask: () => current && mentor.chat(current),
   graph: () => go('graph'),
   back: () => (history.state?.inside ? history.back() : go('home')),
@@ -415,7 +435,7 @@ document.addEventListener('click', (e) => {
   else if (actions[action]) actions[action]()
 })
 document.addEventListener('keydown', (e) => {
-  if ($('editor').open) return
+  if ($('editor').open || $('popup').open) return
   if (e.key === 'Escape') document.body.classList.remove('drawer')
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()

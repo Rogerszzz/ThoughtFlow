@@ -1,0 +1,79 @@
+"""Optional interoperability check with the independent MCP Python SDK. No external services."""
+import asyncio
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import httpx
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = os.getenv("THOUGHTFLOW_PYTHON", sys.executable)
+
+
+async def exercise(reader, writer):
+    async with ClientSession(reader, writer) as client:
+        hello = await client.initialize()
+        assert hello.serverInfo.name == "thoughtflow"
+        tools = await client.list_tools()
+        assert len(tools.tools) == 9
+        found = await client.call_tool("search_notes", {"query": "输入整形"})
+        assert not found.isError and found.structuredContent["items"]
+        note_id = found.structuredContent["items"][0]["id"]
+        read = await client.call_tool("read_note", {"note_id": note_id})
+        assert read.structuredContent["rev"] > 0
+        missing = await client.call_tool("propose_update", {"note_id": note_id})
+        assert missing.isError
+
+
+async def check(root):
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    args = [PYTHON, "-m", "thoughtflow", "--root", str(root), "workspace"]
+    subprocess.run(args + ["demo"], cwd=ROOT, check=True, env=env)
+    proc = subprocess.Popen(args + ["serve", "--no-browser", "--port", "0"], cwd=ROOT,
+                            stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    try:
+        url = next(line.strip() for line in proc.stdout if line.startswith("http://127.0.0.1:"))
+        port = str(httpx.URL(url).port)
+        headers = {"Origin": url.rstrip("/"), "X-ThoughtFlow": "local"}
+
+        def api(action, **data):
+            res = httpx.post(url + "v2/" + action, headers=headers, json=data, trust_env=False)
+            res.raise_for_status()
+            return res.json()
+
+        def snapshot():
+            return {p: p.read_bytes() for p in (root / "knowledge").rglob("*.md")}
+
+        files = snapshot()
+        assert files
+        access = api("access/issue", name="SDK 测试", scopes=["notes", "submit", "memory"])
+        auth = {"Authorization": "Bearer " + access["token"]}
+        async with httpx.AsyncClient(headers=auth, trust_env=False) as http:
+            async with streamable_http_client(url + "mcp", http_client=http) as (r, w, _):
+                await exercise(r, w)
+        env["THOUGHTFLOW_MCP_TOKEN"] = access["token"]
+        bridge = ["scripts/mcp_bridge.py", "--port", port]
+        server = StdioServerParameters(command=PYTHON, args=bridge, cwd=ROOT, env=env)
+        async with stdio_client(server) as (r, w):
+            await exercise(r, w)
+        subprocess.run([PYTHON, *bridge, "--check"], cwd=ROOT, env=env, check=True)
+        subprocess.run([PYTHON, "examples/mcp_demo.py", "--port", port], cwd=ROOT, env=env, check=True)
+        subprocess.run([PYTHON, "examples/mcp_demo.py", "--port", port], cwd=ROOT, env=env, check=True)
+        assert api("review/list")["counts"]["pending"] == 4 and snapshot() == files
+        api("access/revoke", id=access["id"])
+        assert httpx.post(url + "mcp", headers=auth, json={}, trust_env=False).status_code == 401
+        print("MCP SDK · Streamable HTTP + stdio · 4 proposals · no note changes · revoked")
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+        proc.stdout.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(check(Path(tmp)))

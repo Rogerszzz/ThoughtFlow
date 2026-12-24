@@ -63,6 +63,16 @@ class Operations(unittest.TestCase):
         self.assertEqual([call.args[0] for call in self.inst.service.start.call_args_list], [self.new, self.old])
         self.assert_original()
 
+    def test_review_backup_after_program_rollback(self):
+        from thoughtflow.workspace.web import WorkspaceApp
+        app = WorkspaceApp(self.ws)
+        app.call("access/issue", dict(name="演练", scopes=["notes"]))
+        dest = self.base / "copied"
+        with patch.object(releases, "python", return_value=sys.executable):
+            releases.copy(self.old, self.data, dest)
+        self.assertTrue((dest / "runtime/reviews.sqlite").is_file())
+        self.assertFalse((dest / "runtime/mcp-access.json").exists())
+
     def test_build_error_does_not_stop_service(self):
         args = manage.parser().parse_args(["upgrade"])
         with patch.object(self.inst, "prepare", side_effect=RuntimeError("build")), self.assertRaisesRegex(

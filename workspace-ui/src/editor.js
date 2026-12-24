@@ -43,7 +43,7 @@ export function notifyEdit(model) {
     active.warn('磁盘上的版本已变更。你的草稿仍在这里，保存前请对照新版。')
   }
 }
-function diff(from, to) {
+export function diff(from, to) {
   if (from === to) return '<p class="muted">正文没有变化</p>'
   const changes = diffLines(from, to, { maxEditLength: 900 }) || [
     { removed: true, value: from },

@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 from thoughtflow import VERSION
 from thoughtflow.workspace.examples import create_demo, EXAMPLES
 from thoughtflow.workspace.sync import Workspace
+from thoughtflow.workspace.mcp_api import TOOLS
 
 
 def read(path):
@@ -73,7 +74,13 @@ def check_docs(manifest):
         require((DOCS / row["document"]).is_file() and row["test"] in tests, row["area"])
     documented = re.findall(r"^\| `(\w+)[^`]*` \|", read(DOCS / "WORKSPACE.md"), re.M)
     require(sorted(documented) == sorted(manifest["cli"]), "命令索引与发行清单不一致")
-    print(f"{len(docs)} 份文档 · {len(rows)} 项验收映射 · {len(documented)} 条命令", flush=True)
+    names = [tool["name"] for tool in TOOLS]
+    require(names == manifest["mcpTools"], "MCP 工具与发行清单不一致")
+    documented_tools = re.findall(r"^\| `(\w+)` \|", read(DOCS / "MCP.md"), re.M)
+    require(sorted(names) == sorted(documented_tools), "MCP 文档与实现不一致")
+    config = json.loads(read(ROOT / "examples/mcp-stdio.json"))["mcpServers"]["thoughtflow"]
+    require(config["args"][-2:] == ["--port", "17839"] and "env" not in config, "MCP 示例配置")
+    print(f"{len(names)} 个 MCP 工具 · {len(docs)} 份文档 · {len(rows)} 项验收映射 · {len(documented)} 条命令", flush=True)
 
 
 def check_example(manifest):
@@ -97,6 +104,7 @@ def main():
     parser = argparse.ArgumentParser(description="验证 ThoughtFlow 0.2 本地工程")
     parser.add_argument("--browser", action="store_true", help="额外运行 Chromium 端到端测试")
     parser.add_argument("--service", action="store_true", help="Linux 临时仓库安装、升级和回滚演练")
+    parser.add_argument("--mcp", action="store_true", help="额外运行 MCP Python SDK 互通演练")
     args = parser.parse_args()
     manifest = json.loads(read(DOCS / "SOURCES.json"))
     check_distribution(manifest)
@@ -110,6 +118,10 @@ def main():
     if args.browser:
         subprocess.run([npm, "run", "test:browser"], cwd=UI, check=True,
                        env={**os.environ, "PYTHON": sys.executable})
+    if args.mcp:
+        sdk = os.getenv("THOUGHTFLOW_MCP_TEST_PYTHON") or sys.executable
+        subprocess.run([sdk, "tests/mcp_sdk_smoke.py"], cwd=ROOT, check=True, timeout=90,
+                       env={**os.environ, "THOUGHTFLOW_PYTHON": sys.executable})
     if args.service:
         subprocess.run([sys.executable, "tests/service_smoke.py"], cwd=ROOT, check=True)
     print(f"ThoughtFlow {VERSION} 校验通过")

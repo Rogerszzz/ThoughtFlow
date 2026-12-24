@@ -32,3 +32,18 @@ Windows PowerShell 第二行改用 `.\.venv-02\Scripts\python.exe scripts/verify
 [隔离演练](../tests/service_smoke.py) 使用临时 HOME、两个本地 Git 仓库、真实 Python 虚拟环境和前端构建，按[服务指南](SERVICE.md)调用八个入口。在临时目录模拟 systemctl 命令，实际启动和停止本机 HTTP 服务。覆盖重复安装、备份计划、清理预览与实际删除、定时备份后的自动清理、远端更新、启动失败恢复、手动回滚和停服升级。另有[保留策略测试](../tests/test_retention.py)覆盖跨年、北京时间零点、重叠周期、版本保护和异常目录。环境装有 systemd-analyze 时额外验证三个用户单元的语法。
 
 演练不会访问实际用户管理器或云服务器。登录退出、主机重启、真实定时器派发、反向代理和实际机器的磁盘占用需在部署环境另外验证。
+
+## MCP 联调
+
+基础测试包含 [MCP 与审核](../tests/test_mcp.py)，覆盖权限、重复提交、拒绝、合并、移动、过期预览、并发批准和恢复。默认验证还会将九个工具的注册表与发行清单、工具表及示例配置比对。`--browser` 增加客户端授权和撤销、真文件批准、差异、冲突与手工编辑、移动宽度、审核历史、批准和移除记忆等[交互演练](../workspace-ui/test/reviews.mjs)。`--service` 还会核对每日备份不带授权、升级回滚前后原库授权和待审草稿仍可用。
+
+可选使用独立的 MCP Python SDK 客户端验证 Streamable HTTP 与 stdio。SDK 仅用于验收。以下命令以 Linux 或 macOS 为例，先按页首指引准备工作台环境。
+
+```sh
+python -m venv "$HOME/.venvs/thoughtflow-mcp-check"
+sdk="$HOME/.venvs/thoughtflow-mcp-check/bin/python"
+"$sdk" -m pip install "mcp==1.30.0"
+THOUGHTFLOW_MCP_TEST_PYTHON="$sdk" .venv-02/bin/python scripts/verify.py --mcp
+```
+
+[互通脚本](../tests/mcp_sdk_smoke.py)只启动临时示例库，分别初始化两种连接、发现工具、检索和读取，运行检查命令后重复提交四类草稿，比对所有 Markdown 字节没有改变，最后撤销授权。可将 `--mcp --browser --service` 一起使用。此验证不使用真实云模型，也不验证旧版插件、OAuth 或外网。

@@ -137,7 +137,14 @@ def validate_data(data, expected=None):
 
 
 def copy(release, data, dest):
-    run(python(release), "scripts/copy_workspace.py", data, dest, cwd=release)
+    script = release / "scripts/copy_workspace.py"
+    reviews = Path("runtime/reviews.sqlite")
+    # A user may have rolled the application back to a pre-review 0.2 release.
+    # Use the newer manager's copier in that case, while retaining the active Python environment.
+    if (data / reviews).exists() and not (release / "thoughtflow/workspace/review.py").is_file():
+        script = Path(__file__).resolve().with_name("copy_workspace.py")
+    run(python(release), script, data, dest, cwd=release)
+    require(not (data / reviews).exists() or (dest / reviews).is_file(), "备份缺少审核记录")
 
 
 def probe(release, backup, vault):

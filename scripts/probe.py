@@ -18,6 +18,8 @@ def check_copy(root):
     with owner(ws.store), make_server(ws, 0) as server:
         app = server.app
         check(app.synced is not None and not app.last_error, app.last_error or "扫描失败")
+        check(not app.gateway.clients, "校验副本不应包含 MCP 授权")
+        app.call("review/list", {})
         check(not app.mentor.state.get("fault"), "导师配置校验失败")
         check(app.mentor.state["schedule"].get("due") is None, "校验副本的定时分析未暂停")
         print(f"版本预检通过 · {len(app.data['nodes'])} 篇笔记", flush=True)

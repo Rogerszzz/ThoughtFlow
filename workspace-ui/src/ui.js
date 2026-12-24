@@ -31,6 +31,7 @@ import {
   Sigma,
   Download,
   FileDiff,
+  Inbox,
 } from 'lucide'
 
 const icons = {
@@ -65,6 +66,7 @@ const icons = {
   Sigma,
   Download,
   FileDiff,
+  Inbox,
 }
 const cache = {}
 export const icon = (name) => (cache[name] ??= createElement(icons[name]).outerHTML)

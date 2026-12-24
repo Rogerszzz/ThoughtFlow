@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "thoughtflow": {
+      "command": "python",
+      "args": ["/absolute/path/to/ThoughtFlow/scripts/mcp_bridge.py", "--port", "17839"]
+    }
+  }
+}

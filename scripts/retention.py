@@ -69,7 +69,8 @@ def inspect_backup(path, vault):
     require(names <= {rel.MARKER, "knowledge", "vault", "runtime", STAMP}, "含额外文件")
     # A backup opened as an active workspace must not be aged out.
     runtime = path / "runtime"
-    allowed = {"control.sqlite", "index.sqlite", "mentor.json", "workspace-recent.json", "scheduler.lock"}
+    allowed = {"control.sqlite", "index.sqlite", "reviews.sqlite", "mentor.json", "workspace-recent.json",
+               "scheduler.lock"}
     for file in runtime.iterdir():
         require(file.name in allowed, "运行目录已改变")
         identity(file)

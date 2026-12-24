@@ -23,6 +23,12 @@ python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
 
 **首次扫描会补写缺失的 YAML 笔记 ID。** 先用普通 Markdown 副本验证。不要把旧版历史目录作为工作目录。当前只提供本机回环访问。
 
+## 试用 MCP 和草稿审核
+
+在示例库打开「草稿审核 → 载入示例草稿」，即可试用新建、补充、双链和记忆四类建议。首页显示待审核数量。逐条核对原问题、来源和差异，按需改正文、改路径或合并到已有笔记，再决定批准或拒绝。
+
+接入自己的 AI 时，进入「草稿审核 → 连接 AI」，为每个客户端生成单独的令牌。个人库的本机 Streamable HTTP 地址默认为 `http://127.0.0.1:17839/mcp`。支持 [stdio 桥接](scripts/mcp_bridge.py)。默认不共享记忆。参见[九个工具、权限及示例](docs/MCP.md)。
+
 ## Linux 常驻运行
 
 在已检出的 Git 仓库里，使用能访问 systemd 用户管理器的普通用户运行 `./install.sh`。安装前先看[用户服务与升级](docs/SERVICE.md)。默认工作区为 `~/data/thoughtflow-02`。希望继续使用前台个人库时，停止前台进程并在首次安装时指定 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。
@@ -44,6 +50,6 @@ python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
 | 模型、来源、调度、失败处理 | [AI 导师](docs/MENTOR.md) |
 | 查看文件格式、备份、恢复与升级 | [存储约定](docs/STORAGE.md) · [升级和恢复](docs/UPGRADE.md) |
 | 理解代码、接口、测试和范围 | [架构决定](DECISIONS.md) · [验收](docs/VERIFICATION.md) · [路线图](docs/ROADMAP.md) |
-| 了解外部 AI 的接入范围 | [MCP 兼容边界](docs/MCP.md) |
+| 连接外部 AI、审核草稿与管理记忆 | [MCP 与草稿审核](docs/MCP.md) |
 
-当前版本不提供公网访问、站内执行 Notebook、外部 MCP 写入或 0.1 整库自动迁移。测试环境与实机限制见验收说明。
+当前版本不提供公网访问、站内执行 Notebook、外部 AI 直接写入正式笔记或 0.1 整库自动迁移。测试环境与实机限制见验收说明。

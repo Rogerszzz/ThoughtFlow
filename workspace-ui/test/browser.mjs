@@ -1,4 +1,5 @@
 // Run from workspace-ui after npm run build. Uses only a disposable local vault.
+import { exerciseReviews } from './reviews.mjs'
 import { chromium } from 'playwright'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -227,6 +228,7 @@ try {
   await p.getByText(/已带入 1 轮对话/).waitFor()
   await click('关闭')
   assert.equal(await disk(), external + '\r\n保留网页草稿')
+  await exerciseReviews(p, url, folder)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'

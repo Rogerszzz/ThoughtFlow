@@ -13,6 +13,7 @@ from thoughtflow.server import owner
 from thoughtflow.store import Error, atomic, check, dumps
 from thoughtflow.workspace.files import inventory
 from thoughtflow.workspace.sync import MARKER, Workspace
+from thoughtflow.workspace.review import backup_reviews
 
 
 def ordinary(path):
@@ -46,6 +47,8 @@ def copy_workspace(source, destination):
         for name in ("knowledge", "vault"):
             shutil.copytree(ordinary(src / name), staged / name, ignore=filter_tree, symlinks=True)
         (staged / "runtime").mkdir()
+        # Carry decisions and memory, never an external client's access grant.
+        backup_reviews(src / "runtime", staged / "runtime", ws.store.id)
         for name in ("workspace-recent.json", "demo-vault"):
             file = src / "runtime" / name
             if file.exists():

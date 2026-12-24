@@ -9,7 +9,10 @@
     "scripts/manage.py",
     "scripts/copy_workspace.py",
     "scripts/verify.py",
-    "examples/demo_model.py"
+    "examples/demo_model.py",
+    "examples/mcp_demo.py",
+    "scripts/mcp_bridge.py",
+    "tests/mcp_sdk_smoke.py"
   ],
   "service": ["install", "start", "stop", "status", "upgrade", "rollback", "backup", "cleanup"],
   "cli": [
@@ -21,6 +24,10 @@
     "watch",
     "graph",
     "search"
+  ],
+  "mcpTools": [
+    "search_notes", "read_note", "list_directories", "get_related_notes",
+    "propose_note", "propose_update", "propose_links", "get_memory", "propose_memory"
   ],
   "templates": "examples/knowledge",
   "expected": {
