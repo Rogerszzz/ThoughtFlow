@@ -1,4 +1,5 @@
 import './app.css'
+import { settingsPage } from './settings.js'
 import { reviewDesk } from './review.js'
 import { advisor } from './mentor.js'
 import { $, api, revisionLabel, btn, esc, icon, popup, toast } from './ui.js'
@@ -25,7 +26,7 @@ let revision = 0,
   detach = () => {},
   error = '',
   running
-const mentor = advisor(() => sync(false, true))
+const mentor = advisor(() => sync(false, true), go)
 const refreshGraph = graphControls(mentor, sync)
 const reviews = reviewDesk(
   () => sync(false, true),
@@ -38,10 +39,11 @@ const nav = [
   ['mentor', 'Sparkles', 'AI 导师'],
   ['review', 'Inbox', '草稿审核'],
   ['issues', 'Unlink', '链接检查'],
+  ['settings', 'Settings', '系统设置'],
 ]
 const page = () => location.hash.slice(1).split('/')[0] || 'home'
 const key = () => location.hash.split('/').slice(1).join('/')
-const go = (hash) => {
+function go(hash) {
   $('popup').close()
   document.body.classList.remove('drawer')
   if (location.hash === '#' + hash || (!location.hash && hash === 'home')) render()
@@ -249,7 +251,7 @@ async function render(keepScroll = false) {
   current = null
   const name = page(),
     id = key()
-  let html, focus
+  let html, focus, settings
   if (name === 'note') {
     const n = model.byId.get(id)
     try {
@@ -266,14 +268,18 @@ async function render(keepScroll = false) {
     }
   } else if (name === 'graph') html = mapPanel(model, null, true)
   else if (name === 'mentor') html = mentor.page()
-  else if (name === 'review') {
+  else if (name === 'settings') {
+    settings = settingsPage(id, mentor, refreshGraph)
+    html = settings.html
+  } else if (name === 'review') {
     html = await reviews.page()
     if (serial !== revision || $('editor').open) return
   } else if (['library', 'issues', 'folder'].includes(name)) html = library()
   else html = home()
   rail()
   $('main').innerHTML = html
-  document.title = (focus?.title || '个人知识库') + ' · ThoughtFlow'
+  if (settings) settings.mount($('pref-panel'))
+  document.title = (name === 'settings' ? '系统设置' : focus?.title || '个人知识库') + ' · ThoughtFlow'
   const plane = $('main').querySelector('.plane')
   if (plane) detach = attachMap(plane, model, focus, open)
   refreshGraph.update()
@@ -361,7 +367,14 @@ async function sync(force = false, afterSave = false) {
         (reviewChanged && ['review', 'home'].includes(visible)) ||
         (data.mentor && ['mentor', 'home'].includes(visible)) ||
         (recentChanged && visible === 'home')
-      if (changed) await render(true)
+      if (visible === 'settings' && document.querySelector('#pref-panel')) {
+        if (
+          (afterSave && key() === 'mentor') ||
+          ((afterSave || data.mentor) && ['models', ''].includes(key()))
+        )
+          await render(true)
+        else if (changed || reviewChanged || noticeChanged || graphChanged) rail()
+      } else if (changed) await render(true)
       else if (reviewChanged || noticeChanged || graphChanged) rail()
     } catch (err) {
       notice(err.message)
@@ -494,7 +507,10 @@ const actions = {
     render()
   },
   'graph-start': refreshGraph.start,
-  'graph-settings': refreshGraph.settings,
+  'graph-settings': () => go('settings/graph'),
+  settings: () => go('settings'),
+  'mcp-settings': () => go('settings/mcp'),
+  'retry-settings': () => render(),
   home: () => go('home'),
   library: () => go('library'),
   issues: () => go('issues'),
@@ -553,6 +569,7 @@ document.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('hashchange', () => {
+  if ($('popup').open) $('popup').close()
   history.replaceState({ inside: true }, '')
   if (!$('editor').open) render()
 })

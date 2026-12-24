@@ -17,7 +17,8 @@ export async function exerciseReviews(page, url, folder) {
   await click('草稿审核')
   await sel('.rv-empty').waitFor()
   assert.equal(await sel('[data-rv="demo"]').count(), 0)
-  await click('连接 AI')
+  await click('MCP 接入')
+  await click('新建令牌')
   await sel('#rv-issue [name=name]').fill('轨迹助手')
   const memory = sel('#rv-issue [value=memory]')
   assert.equal(await memory.isChecked(), false)
@@ -131,11 +132,10 @@ export async function exerciseReviews(page, url, folder) {
   await sel('.paper h1:text-is("模态测试")').waitFor()
   await page.setViewportSize({ width: 1380, height: 860 })
   await click('草稿审核')
-  await click('连接 AI')
+  await click('MCP 接入')
   page.once('dialog', (d) => d.accept())
   await click('撤销')
-  await sel('[data-rv="revoke"]').waitFor({ state: 'detached' })
-  await click('关闭')
+  await sel('[data-revoke]').waitFor({ state: 'detached' })
   assert.equal((await send('tools/list', {})).status(), 401)
   console.log(
     'Passed: MCP grants, review, Markdown, edit, conflict, merge, reject, history, mobile, memory'

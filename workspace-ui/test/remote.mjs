@@ -11,16 +11,19 @@ export async function exerciseRemote(page, url) {
   const disabled = (r) => r.fulfill({ json: { enabled: false } })
   await page.route(route, disabled)
   try {
-    await click('远程接入')
+    await click('MCP 接入')
+    await click('查看启用步骤')
     await dialog.locator('.remote-command').waitFor()
     assert.equal(await dialog.locator('#remote-pair').count(), 0)
     await click('关闭')
   } finally {
     await page.unroute(route, disabled)
   }
-  await click('连接 AI')
+  await page.reload()
+  await click('新建令牌')
   assert.equal(await dialog.locator('#rv-issue [name=remote]').isChecked(), false)
-  await dialog.locator('[data-rv=remote]').click()
+  await click('关闭')
+  await click('配置配对')
   await dialog.locator('#remote-pair').waitFor()
   assert.equal(await sel('#remote-url').textContent(), 'https://mcp.example.com/mcp')
   assert.equal(

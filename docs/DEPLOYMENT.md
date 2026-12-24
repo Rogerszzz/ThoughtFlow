@@ -13,9 +13,11 @@ python scripts/start.py --example --no-browser
 
 第二行打开本机示例服务。访问 [示例首页](http://127.0.0.1:17840/)。Ctrl+C 停止。省略 `--example` 使用个人库和 [个人首页](http://127.0.0.1:17839/)。
 
+要单独选择位置，可以在 Windows PowerShell 运行 `.\Start.cmd --root "D:\资料\个人笔记"`，在 Linux 或 macOS 运行 `./start.sh --local --root "$HOME/资料/个人笔记"`。示例入口同样支持 `--root`。请将资料目录和源码检出目录分开，尤其注意 Windows 不区分文件名大小写。早期前台库的路径见[升级说明](UPGRADE.md)。
+
 | 参数 | 行为 |
 | --- | --- |
-| `--root "路径"` | 指定个人库或示例库根目录，默认分别为 `~/ThoughtFlow-02`、`~/ThoughtFlow-02-example`。目录包含 `knowledge/`，不要选中 `knowledge/` 本身 |
+| `--root "路径"` | 指定个人库或示例库根目录，默认分别为 `~/thoughtflow`、`~/examples/thoughtflow`。目录包含 `knowledge/`，不要选中 `knowledge/` 本身 |
 | `--example` | 在新目录创建演示资料，或打开带相同库号的演示库。不会向已有个人库混入示例 |
 | `--prepare-only` | 只安装环境和构建网页，不启动服务，不创建知识库 |
 | `--rebuild` | 重新检查并安装 Python 与前端依赖，重新构建静态资源 |
@@ -33,8 +35,8 @@ python -m pip install -r requirements-workspace.txt
 npm --prefix workspace-ui ci
 npm --prefix workspace-ui run build
 python -m thoughtflow --version
-python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace init
-python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace serve
+python -m thoughtflow --root "$HOME/testing/thoughtflow" workspace init
+python -m thoughtflow --root "$HOME/testing/thoughtflow" workspace serve
 ```
 
 `init` 只用于首次创建。后续直接运行 `workspace serve`。要用示例数据，在空目录将 `init` 换成 `demo`。手动运行服务默认端口是 17839，启动器会给示例库另选 17840。使用 `--root` 时始终写在 `workspace` 之前。详见[命令索引](WORKSPACE.md)。
@@ -48,6 +50,6 @@ python -m thoughtflow --root "$HOME/ThoughtFlow-02-test" workspace serve
 
 ## 接入外部 AI
 
-服务启动后打开「草稿审核 → 连接 AI」。个人库与示例库的地址和授权分别管理。共享现有工作台进程，不需要额外启动数据库、模型或 MCP 守护进程。详见 [HTTP、stdio 与权限](MCP.md)。
+服务启动后打开「系统设置 → MCP 接入 → 新建令牌」。个人库与示例库的地址和授权分别管理。共享现有工作台进程，不需要额外启动数据库、模型或 MCP 守护进程。详见 [HTTP、stdio 与权限](MCP.md)。
 
 跨设备使用请按[远程接入](REMOTE_MCP.md)选用 OpenAI 私有隧道或 HTTPS 入口。配置脚本须对正确的工作区执行。HTTPS 入口只额外监听本机上游，默认端口为 17842。工作台与上游不能选同一端口。

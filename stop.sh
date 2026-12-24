@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")/."
-exec "${PYTHON:-python3}" scripts/manage.py stop "$@"
+base=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "${PYTHON:-python3}" "$base"/scripts/manage.py stop "$@"

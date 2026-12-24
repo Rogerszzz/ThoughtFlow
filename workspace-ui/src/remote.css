@@ -6,7 +6,7 @@
   background: #eff7f3;
   border-radius: 12px;
 }
-.remote-endpoint h2 {
+.remote-endpoint h3 {
   font-size: 15px;
   color: var(--deep);
 }
@@ -18,7 +18,7 @@
   gap: 6px;
   margin: 4px 0;
 }
-.remote-endpoint #remote-url {
+.remote-endpoint code {
   background: transparent;
   padding: 0;
 }
@@ -60,13 +60,6 @@
 #popup .remote .foot {
   justify-content: flex-end;
   gap: 8px;
-}
-.remote-clients {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
-}
-.remote-clients .rv-client:last-child {
-  border-bottom: 0;
 }
 #popup #remote-code {
   color: var(--deep);

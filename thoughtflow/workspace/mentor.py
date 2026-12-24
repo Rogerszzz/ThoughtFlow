@@ -174,7 +174,7 @@ class Mentor:
 
     def connection(self):
         p = self.profile(self.state["active"])
-        check(p, "请先在 AI 导师页面配置模型", 409)
+        check(p, "请先在「系统设置 → AI 模型」中配置模型", 409)
         key = self.get_key(p)
         check(key or not p["requiresKey"], "请重新填写 API 密钥或配置匹配的环境变量", 409)
         return p, key

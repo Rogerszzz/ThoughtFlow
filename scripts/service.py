@@ -9,9 +9,8 @@ import subprocess
 import tempfile
 import time
 
-SERVICE = "thoughtflow-02.service"
-JOB = "thoughtflow-02-backup.service"
-TIMER = "thoughtflow-02-backup.timer"
+SERVICE = "thoughtflow.service"
+LEGACY_SERVICE = "thoughtflow-02.service"
 MARK = "# Managed by ThoughtFlow 0.2\n"
 
 
@@ -49,16 +48,44 @@ def argument(path):
     return '"' + spec(path).replace("$", "$$").replace('"', '\\"') + '"'
 
 
+def config_root():
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    require(root.is_absolute(), "XDG_CONFIG_HOME 必须是绝对路径")
+    return root.resolve()
+
+
+def unit_config(name):
+    """Find a custom config directory without a second registry or a running service."""
+    unit = config_root() / "systemd/user" / name
+    if unit.is_symlink() or not unit.is_file():
+        return None
+    text = unit.read_text(encoding="utf8")
+    if not text.startswith(MARK):
+        return None
+    match = re.search(r"^EnvironmentFile=-(.+)/model[.]env$", text, re.MULTILINE)
+    require(match and match[1].startswith("/"), f"无法确定服务的配置目录 · {name}")
+    return Path(match[1].replace("%%", "%"))
+
+
 @dataclass
 class Service:
     config: Path
     app: Path
     data: Path
     port: int
+    name: str = SERVICE
+
+    @property
+    def job(self):
+        return self.name.removesuffix(".service") + "-backup.service"
+
+    @property
+    def timer(self):
+        return self.name.removesuffix(".service") + "-backup.timer"
 
     @property
     def units(self):
-        return self.config.parent / "systemd/user"
+        return config_root() / "systemd/user"
 
     def service_text(self):
         return MARK + f"""[Unit]
@@ -94,8 +121,7 @@ UMask=0077
 NoNewPrivileges=true
 """
 
-    @staticmethod
-    def timer_text(at):
+    def timer_text(self, at):
         require(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at), "备份时间应为 HH:MM")
         return MARK + f"""[Unit]
 Description=ThoughtFlow 0.2 daily backup
@@ -104,13 +130,14 @@ Description=ThoughtFlow 0.2 daily backup
 OnCalendar=*-*-* {at}:00 Asia/Shanghai
 Persistent=true
 AccuracySec=1min
-Unit={JOB}
+Unit={self.job}
 
 [Install]
 WantedBy=timers.target
 """
 
-    def inspect(self, unit=SERVICE, *, allow_missing=False, expected=None):
+    def inspect(self, unit=None, *, allow_missing=False, expected=None):
+        unit = unit or self.name
         fields = systemctl("show", unit, "--property=LoadState,ActiveState,FragmentPath,DropInPaths,MainPID")
         values = dict(row.split("=", 1) for row in fields.splitlines() if "=" in row)
         path = self.units / unit
@@ -147,43 +174,43 @@ WantedBy=timers.target
 
     def start(self, release, timeout=90):
         self.inspect()
-        systemctl("start", SERVICE)
+        systemctl("start", self.name)
         end = time.monotonic() + timeout
         while True:
             if self.healthy(release):
                 return
             if time.monotonic() >= end or self.inspect()["ActiveState"] in {"inactive", "failed"}:
-                raise RuntimeError(f"健康检查失败，请查看 journalctl --user -u {SERVICE}")
+                raise RuntimeError(f"健康检查失败，请查看 journalctl --user -u {self.name}")
             time.sleep(0.5)
 
     def stop(self):
         self.inspect()
-        systemctl("stop", SERVICE)
+        systemctl("stop", self.name)
 
     def configure_timer(self, before, after):
         # Refuse to take over units owned by another application.
         job = self.backup_text()
         timer = self.timer_text(after) if after else None
-        self.inspect(JOB, allow_missing=not before, expected=job)
+        self.inspect(self.job, allow_missing=not before, expected=job)
         old = self.timer_text(before) if before else ""
-        installed = self.inspect(TIMER, allow_missing=not before, expected=old or timer)
+        installed = self.inspect(self.timer, allow_missing=not before, expected=old or timer)
         def apply(value):
             if value:
-                atomic(self.units / JOB, job)
-                atomic(self.units / TIMER, value)
+                atomic(self.units / self.job, job)
+                atomic(self.units / self.timer, value)
             else:
-                (self.units / TIMER).unlink(missing_ok=True)
-                (self.units / JOB).unlink(missing_ok=True)
+                (self.units / self.timer).unlink(missing_ok=True)
+                (self.units / self.job).unlink(missing_ok=True)
             systemctl("daemon-reload")
             if value:
-                systemctl("enable", "--now", TIMER)
+                systemctl("enable", "--now", self.timer)
 
         if installed:
-            systemctl("disable", "--now", TIMER)
+            systemctl("disable", "--now", self.timer)
         try:
             apply(timer)
         except (Exception, KeyboardInterrupt):
-            if timer and (self.units / TIMER).is_file():
-                systemctl("disable", "--now", TIMER)
+            if timer and (self.units / self.timer).is_file():
+                systemctl("disable", "--now", self.timer)
             apply(old)
             raise

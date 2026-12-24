@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from scripts import manage, releases, service
+from scripts import manage, releases, service, start
 from scripts.copy_workspace import copy_workspace
 from scripts.probe import probe
 from thoughtflow.store import Error
@@ -21,7 +21,11 @@ class Operations(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        self.cfg = self.base / "config/thoughtflow-02"
+        self.xdg = self.base / "config"
+        self.cfg = self.xdg / "thoughtflow"
+        env = patch.dict(os.environ, HOME=str(self.base), XDG_CONFIG_HOME=str(self.xdg))
+        env.start()
+        self.addCleanup(env.stop)
         self.data = self.base / "个人笔记"
         initialize(self.data)
         self.ws = Workspace(self.data)
@@ -89,6 +93,34 @@ class Operations(unittest.TestCase):
             self.assertEqual(len(list(self.inst.backups.glob("migration-*"))), 2)
             with self.assertRaisesRegex(RuntimeError, "迁移前备份"):
                 self.inst.maintain("rollback", self.old)
+
+    def test_no_backup_upgrade_is_explicit_and_recoverable(self):
+        args = manage.parser().parse_args(["upgrade", "--no-backup", "--local"])
+        self.assertFalse(manage.parser().parse_args(["upgrade"]).no_backup)
+        with patch.object(self.inst, "prepare", return_value=self.new), \
+                patch.object(self.inst, "snapshot") as copy, patch("scripts.releases.probe") as probe_mock, \
+                patch("scripts.retention.cleanup") as cleanup:
+            self.inst.service.start.side_effect = [RuntimeError("health"), None, None]
+            with self.assertRaisesRegex(RuntimeError, "health"):
+                self.inst.dispatch(args)
+            self.assert_original()
+            self.inst.dispatch(args)
+            self.assertEqual(self.inst.current(), self.new)
+            self.assertEqual(releases.linked(self.inst.app, "previous"), self.old)
+            self.assertEqual(self.note.read_bytes(), b"before\n")
+            copy.assert_not_called()
+            probe_mock.assert_not_called()
+            cleanup.assert_not_called()
+
+    def test_no_backup_forbidden_during_migration(self):
+        marker = self.data / releases.MARKER
+        with self.assertRaises(RuntimeError):
+            self.inst.maintain("rollback", self.new, no_backup=True)
+        releases.save(marker, dict(releases.read(marker), schema=releases.LEGACY))
+        with self.assertRaisesRegex(RuntimeError, "迁移"):
+            self.inst.maintain("upgrade", self.new, no_backup=True)
+        self.inst.service.stop.assert_not_called()
+        self.assert_original()
 
     def test_failed_health_restores_program_and_state(self):
         self.inst.service.start.side_effect = [RuntimeError("health"), None]
@@ -186,6 +218,87 @@ class Operations(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.inst.current()
 
+    def test_unversioned_defaults_and_earlier_foreground_workspaces(self):
+        args = manage.parser().parse_args(["install"])
+        info = manage.settings(args, self.base / "src")
+        self.assertEqual(manage.config_home(), self.cfg)
+        self.assertEqual(Path(info["app"]), self.base / ".local/share/thoughtflow")
+        self.assertEqual(Path(info["data"]), self.base / "data/thoughtflow")
+        self.assertEqual(Path(info["backups"]), self.base / "backup/thoughtflow")
+        self.assertEqual(start.default_root(), self.base / "thoughtflow")
+        self.assertEqual(start.default_root(True), self.base / "examples/thoughtflow")
+        for demo, name in [(False, "ThoughtFlow-02"), (True, "ThoughtFlow-02-example")]:
+            legacy = self.base / name
+            legacy.mkdir()
+            (legacy / releases.MARKER).touch()
+            self.assertEqual(start.default_root(demo), legacy)
+        current = self.base / "thoughtflow"
+        current.mkdir()
+        (current / releases.MARKER).touch()
+        self.assertEqual(start.default_root(), current)
+        self.assertEqual(self.svc.name, "thoughtflow.service")
+        self.assertEqual(self.svc.job, "thoughtflow-backup.service")
+        self.assertEqual(self.svc.timer, "thoughtflow-backup.timer")
+
+    def test_config_override_and_unit_discovery(self):
+        custom = self.base / "自选 %i 配置"
+        args = manage.parser().parse_args(["install", "--config-dir", str(custom),
+                                         "--install-dir", "program", "--backup-dir", "backup",
+                                         "--data-dir", "notes", "--port", "19123"])
+        self.assertEqual(manage.config_home(args.config_dir), custom)
+        info = manage.settings(args, self.base / "src")
+        self.assertEqual(info["port"], 19123)
+        for key, path in (("app", "program"), ("backups", "backup"), ("data", "notes")):
+            self.assertEqual(Path(info[key]), Path(path).resolve())
+        svc = manage.Installation(custom, self.info).service
+        self.assertEqual(svc.units, self.xdg / "systemd/user")
+        service.atomic(svc.units / svc.name, svc.service_text())
+        self.assertEqual(manage.config_home(), custom)
+        self.assertFalse(custom.exists())  # Discovery never creates a directory.
+        self.assertIn("%%i", svc.service_text())
+        for cmd in ("status", "start", "stop", "upgrade", "rollback", "backup", "cleanup"):
+            args = manage.parser().parse_args([cmd, "--config-dir", str(custom)])
+            self.assertEqual(manage.config_home(args.config_dir), custom)
+        with self.assertRaisesRegex(RuntimeError, "现有服务"):
+            manage.config_home(self.cfg)
+
+    def test_legacy_units_unchanged_including_backup(self):
+        config = self.xdg / "thoughtflow-02"
+        releases.save(config / manage.INSTANCE, self.info)
+        self.assertEqual(manage.config_home(), config)
+        service.atomic(self.svc.units / "thoughtflow-02.service",
+                       service.Service(config, self.inst.app, self.inst.data, 18819).service_text())
+        instance = manage.Installation(manage.config_home(), self.info)
+        svc = instance.service
+        self.assertEqual(svc.name, "thoughtflow-02.service")
+        self.assertEqual(svc.job, "thoughtflow-02-backup.service")
+        self.assertEqual(svc.timer, "thoughtflow-02-backup.timer")
+        self.assertIn("Unit=thoughtflow-02-backup.service", svc.timer_text("03:30"))
+        self.assertIn("scripts/manage.py backup --scheduled\n", svc.backup_text())
+        service.atomic(svc.units / svc.timer, svc.timer_text("03:30"))
+        service.atomic(svc.units / svc.job, svc.backup_text())
+        def ctl(op, *args):
+            if op == "show":
+                return f"LoadState=loaded\nFragmentPath={svc.units / args[0]}"
+        with patch("scripts.service.systemctl", side_effect=ctl):
+            svc.inspect()
+            svc.configure_timer("03:30", "04:15")
+        self.assertIn("04:15", (svc.units / svc.timer).read_text())
+        self.assertFalse((svc.units / service.SERVICE).exists())
+        self.assertFalse(self.cfg.exists())
+
+    def test_legacy_deployment_and_nested_config_rejected_before_writes(self):
+        self.cfg.mkdir(parents=True)
+        marker = self.cfg / "deploy.conf"
+        marker.write_text("untouched")
+        for folder in (self.cfg, self.data, self.data / "knowledge/config"):
+            with patch.object(sys, "argv", ["manage.py", "install", "--config-dir", str(folder)]), \
+                    patch("scripts.manage.os.umask"), self.assertRaises(RuntimeError):
+                manage.main()
+            self.assertFalse((folder / "operation.lock").exists())
+        self.assertEqual(marker.read_text(), "untouched")
+        self.assert_original()
+
     def test_reject_custom_unit_and_drop_ins(self):
         file = self.svc.units / service.SERVICE
         file.parent.mkdir(parents=True)
@@ -200,7 +313,7 @@ class Operations(unittest.TestCase):
             self.svc.stop()
 
     def test_timer_setup_failure_preserves_existing_schedule(self):
-        job, timer = self.svc.units / service.JOB, self.svc.units / service.TIMER
+        job, timer = self.svc.units / self.svc.job, self.svc.units / self.svc.timer
         old = self.svc.timer_text("00:30")
         with self.assertRaises(RuntimeError):
             self.svc.timer_text("24:00")

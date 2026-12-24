@@ -122,6 +122,18 @@ class RetentionTests(unittest.TestCase):
         self.clean()
         self.assertEqual(set(self.copies.iterdir()), {*important, *sets[0][:3], *sets[1][:3]})
 
+    def test_configured_retention_windows(self):
+        newest, older, archive = self.backup(0), self.backup(1), self.backup(120)
+        pinned = self.backup(900, "manual")
+        self.inst.info["retention"] = dict(days=1, weeks=1, months=False)
+        with self.assertRaises(RuntimeError):
+            self.clean()
+        self.assertTrue(all(p.exists() for p in (newest, older, archive, pinned)))
+        self.inst.info["retention"] = dict(days=1, weeks=1, months=1)
+        self.clean()
+        self.assertIn("近 1 天 / 1 周 / 1 月", self.out.getvalue())
+        self.assertEqual(set(self.copies.iterdir()), {newest, pinned})
+
     def test_preview_matches_apply_without_writes(self):
         fresh = self.backup(0)
         stale = self.backup(240)

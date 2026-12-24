@@ -41,7 +41,7 @@ button[value=allow]{{background:#126850;color:white;float:right}}</style>
 <code>{escape(entry["uri"])}</code>
 <p>最多请求以下权限。实际授权以你在工作台勾选的范围和本次请求的交集为准。</p>
 <ul>{capabilities}</ul>
-<p>在可信的本机工作台打开「草稿审核 → 远程接入」，选中相同的回调地址和权限，生成配对码。仅在本页输入，不要发给 AI。</p>
+<p>在可信的本机工作台打开「系统设置 → MCP 接入 → 配置配对」，选中相同的回调地址和权限，生成配对码。仅在本页输入，不要发给 AI。</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="{escape(request)}">
 <label>一次性配对码<input type="password" required name="code" maxlength="80"

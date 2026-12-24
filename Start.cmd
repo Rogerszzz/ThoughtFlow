@@ -1,13 +1,11 @@
 @echo off
 setlocal
-pushd "%~dp0" || exit /b 1
 where py >nul 2>&1
 if errorlevel 1 (
-  python scripts\start.py %*
+  python "%~dp0scripts\start.py" %*
 ) else (
-  py -3 scripts\start.py %*
+  py -3 "%~dp0scripts\start.py" %*
 )
 set "rc=%errorlevel%"
-popd
 if not "%rc%"=="0" pause
 exit /b %rc%

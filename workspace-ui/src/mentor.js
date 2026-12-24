@@ -5,13 +5,13 @@ import { renderMarkdown } from './markdown.js'
 
 const summary =
   '发送知识图谱概览、领域分布、最多 96 条关联（包括 AI 推断理由），以及最多 48 篇候选笔记的标题、路径、修订号、修改时间、关联数量和每篇最多 240 字的摘要。'
-const fullText = (enabled = false) =>
-  `<label class="check"><input type="checkbox" id="allow-text" autocomplete="off" ${enabled ? 'checked' : ''}>允许模型按需读取候选笔记全文，最多 3 篇，共 24,000 字。超长笔记跳过。</label>`
+const fullText = (enabled = false, id = 'allow-text') =>
+  `<label class="check"><input type="checkbox" id="${id}" autocomplete="off" ${enabled ? 'checked' : ''}>允许模型按需读取候选笔记全文，最多 3 篇，共 24,000 字。超长笔记跳过。</label>`
 const time = (stamp) => stamp?.slice(0, 16).replace('T', ' ')
 const ai = (id, label, value = '', cls = 'plain', symbol = '') =>
   `<button class="${cls}" data-ai="${id}" data-value="${esc(value)}">${symbol ? icon(symbol) : ''}${label}</button>`
 
-export function advisor(refresh) {
+export function advisor(refresh, go) {
   let state, token, model
   const current = () => state.profiles.find((p) => p.id === state.active)
   const loaded = () => current() && (!current().requiresKey || current().hasKey)
@@ -82,32 +82,42 @@ export function advisor(refresh) {
   }
 
   async function update(action, payload, stamp = token) {
-    const status = $('ai-error')
+    const dialog = $('popup')
+    const status = dialog.open ? $('ai-error') : $('pref-error')
     try {
       await api('ai/' + action, { token: stamp, ...payload })
-      if (status?.isConnected) $('popup').close()
+      if (status?.isConnected && dialog.contains(status)) dialog.close()
+      if (action === 'schedule') toast(payload.enabled ? '已启用每日分析' : '已暂停每日分析')
+      if (action === 'config') toast('模型配置已更新')
       await refresh()
     } catch (e) {
       if (status?.isConnected) status.textContent = e.message
       else toast(e.message)
-      await refresh()
+      if (e.status === 409) await refresh()
     }
   }
   const errorBox = '<p class="form-error" id="ai-error" role="alert"></p>'
   function settings() {
-    popup(
-      '模型配置',
-      `<div class="profiles">${state.profiles
-        .map(
-          (p) =>
-            `<div><b>${esc(p.name)}</b><small>${esc(p.model)} · ${p.hasKey ? '已提供密钥' : p.requiresKey ? '待填写密钥' : '免密钥'}</small>
+    go('settings/models')
+  }
+  function models(panel) {
+    panel.innerHTML = `<header><h2>模型配置</h2>${ai('edit', '添加模型', '', 'primary', 'Plus')}</header>
+      <p>笔记问答、AI 导师和图谱关联共用当前模型。各项自动任务需分别授权。</p>
+      ${state.fault ? `<p class="form-error">${esc(state.fault)}</p>` : ''}
+      <div class="profiles">${
+        state.profiles
+          .map(
+            (p) =>
+              `<div><div><b>${esc(p.name)}</b><small>${esc(p.model)} · ${p.hasKey ? '已提供密钥' : p.requiresKey ? '待填写密钥' : '免密钥'}</small><code>${esc(p.base)}</code></div>
        <footer>${p === current() ? '<span class="kind">当前使用</span>' : ai('select', '使用', p.id)}
          ${ai('edit', '编辑', p.id)}${ai('remove', '移除', p.id)}</footer></div>`
-        )
-        .join('')}</div>
-       <p class="muted">编辑、切换或移除配置会暂停每日计划。页面不显示已保存的密钥。</p>${errorBox}
-       <div class="foot">${ai('edit', '添加模型', '', 'primary', 'Plus')}</div>`
-    )
+          )
+          .join('') ||
+        `<div class="pref-empty">${icon('Sparkles')}<h3>尚未添加模型</h3>
+          <p>添加兼容 OpenAI 的接口后，即可在笔记中提问。</p></div>`
+      }</div>
+       <p class="pref-note">编辑、切换或移除模型会暂停导师定时分析。网页填写的密钥仅在本次服务运行期间有效。</p>
+       <p id="pref-error" class="form-error" role="alert"></p>`
   }
   function configure(id) {
     const p = state.profiles.find((x) => x.id === id),
@@ -125,6 +135,13 @@ export function advisor(refresh) {
       ${errorBox}<div class="foot">${ai('settings', '返回')}<button class="primary" type="submit">保存并使用</button></div></form>`
     )
     const form = $('model-form')
+    $('popup').addEventListener(
+      'close',
+      () => {
+        form.elements.key.value = ''
+      },
+      { once: true }
+    )
     form.elements.base.oninput = () => {
       form.elements.remote.checked = false
       form.elements.key.value = ''
@@ -151,26 +168,38 @@ export function advisor(refresh) {
     )
     $('start-ai').onclick = () => update('run', { fullText: $('allow-text').checked }, stamp)
   }
-  function schedule() {
+  function schedule(panel) {
     const stamp = token
-    popup(
-      '定时分析',
-      `<p>${summary}</p>${current() ? endpoint() : '<p>请先配置模型。</p>'}
-      ${fullText(state.schedule.due && state.schedule.fullText)}
-      <label>每天执行时间（北京时间）<input id="when" type="time" value="${esc(state.schedule.time)}" required></label>
-      <p class="muted">启用后每天自动发送，服务重启时只补一次错过的计划。暂停不会撤回已经发出的请求。</p>
-      ${errorBox}<div class="foot">${state.schedule.due ? '<button class="plain" id="pause">暂停计划</button>' : ''}
-      <button class="primary" id="enable">${loaded() ? '确认启用' : '配置模型'}</button></div>`
-    )
-    $('enable').onclick = () =>
-      loaded()
-        ? update(
-            'schedule',
-            { enabled: true, time: $('when').value, fullText: $('allow-text').checked },
-            stamp
-          )
-        : settings()
-    if ($('pause')) $('pause').onclick = () => update('schedule', { enabled: false }, stamp)
+    const plan = state.schedule
+    panel.innerHTML = `<header><h2>导师定时分析</h2>
+      <span class="kind">${plan.due ? '每天 ' + esc(plan.time) + ' · 北京时间' : '尚未启用'}</span></header>
+      <p>每天自动分析已有知识并推荐学习方向。${plan.due ? '下次执行 ' + esc(time(plan.due)) + '。' : ''}</p>
+      ${loaded() ? endpoint() : '<p class="pref-note">请先配置可用模型，并确认密钥有效。</p>'}
+      <form id="schedule-form">
+      <div class="pref-row"><label>每天执行时间（北京时间）<input id="when" type="time" value="${esc(plan.time)}" required></label></div>
+      <h3>授权发送范围</h3><p>${summary}</p>
+      ${fullText(plan.due && plan.fullText, 'schedule-text')}
+      <p class="pref-note">启用后每天发送勾选范围内的资料。服务重启时最多补一次错过的分析。暂停不会撤回已发出的请求。</p>
+      <p class="form-error" id="pref-error" role="alert"></p>
+      <div class="foot">${plan.due ? '<button type="button" class="plain" id="pause">暂停计划</button>' : ''}
+      ${loaded() ? `<button type="submit" class="primary" id="enable">${plan.due ? '更新计划' : '确认启用'}</button>` : ai('settings', '配置模型', '', 'primary')}</div>
+      </form>`
+    const form = $('schedule-form')
+    const save = async (payload) => {
+      const buttons = form.querySelectorAll('button')
+      buttons.forEach((b) => (b.disabled = true))
+      try {
+        await update('schedule', payload, stamp)
+      } finally {
+        buttons.forEach((b) => (b.disabled = false))
+      }
+    }
+    form.onsubmit = (event) => {
+      event.preventDefault()
+      if (loaded()) save({ enabled: true, time: $('when').value, fullText: $('schedule-text').checked })
+      else settings()
+    }
+    if ($('pause')) $('pause').onclick = () => save({ enabled: false })
   }
   function chat(doc) {
     if (!loaded()) return settings()
@@ -250,7 +279,7 @@ export function advisor(refresh) {
     edit: configure,
     select: (id) => update('config', { action: 'select', id }),
     run: confirmRun,
-    schedule,
+    schedule: () => go('settings/mentor'),
     history,
     remove: (id) => {
       popup(
@@ -270,6 +299,8 @@ export function advisor(refresh) {
   })
   return {
     page,
+    models,
+    schedule,
     current,
     directions,
     chat,

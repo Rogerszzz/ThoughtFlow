@@ -12,7 +12,7 @@ import webbrowser
 from .. import VERSION
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
-from . import files, mcp_api, remote
+from . import backups, files, mcp_api, remote
 from .oauth import Authorization
 from .graph import Graph
 from .mentor import Mentor
@@ -95,6 +95,8 @@ class WorkspaceApp:
 
     def call(self, name, payload):
         check(isinstance(payload, dict), "请求格式无效", 422)
+        if name.startswith("backup/"):
+            return backups.handle(self.ws.store, name[7:], payload)
         if name.startswith("ai/"):
             return self.mentor.call(name, payload)
         with self.lock:

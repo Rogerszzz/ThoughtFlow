@@ -1,4 +1,4 @@
-import { $, api, esc, popup, toast } from './ui.js'
+import { $, api, esc, toast } from './ui.js'
 
 const days = ['一', '二', '三', '四', '五', '六', '日']
 const beijing = (timestamp) =>
@@ -51,30 +51,31 @@ export function graphControls(mentor, sync) {
       update()
     }
   }
-  function settings() {
+  function settings(panel) {
     const { mode, time, weekday, ai, due } = status
     const profile = mentor.current(),
       stamp = mentor.stamp()
     const ready = profile && (!profile.requiresKey || profile.hasKey)
-    popup(
-      '图谱设置',
-      `<form id="graph-form">
+    panel.innerHTML = `<header><h2>图谱刷新</h2><button class="plain" data-action="graph-start">立即刷新图谱</button></header>
+      <p class="map-status" role="status"></p>
+      <form id="graph-form">
+      <div class="pref-row">
       <label>刷新频率<select name="mode">
         <option value="manual">仅手动刷新</option><option value="daily">每日自动刷新</option><option value="weekly">每周自动刷新</option>
       </select></label>
       <label>每周执行日<select name="weekday">${days.map((d, i) => `<option value="${i + 1}">星期${d}</option>`).join('')}</select></label>
       <label>执行时间（北京时间）<input name="time" type="time" required value="${esc(time)}"></label>
-      <p class="muted">刷新前同步目录，再生成笔记引用关系。服务运行期间可按计划刷新，随时可手动执行。${due ? '当前计划下次执行于 ' + esc(beijing(due)) + '。' : ''}</p>
+      </div><p class="muted">刷新前同步目录，再生成笔记引用关系。服务运行期间可按计划刷新，随时可手动执行。${due ? '当前计划下次执行于 ' + esc(beijing(due)) + '。' : ''}</p>
       <h3>AI 推断关联</h3>
-      ${ready ? `<p class="endpoint">${esc(profile.name)} · ${esc(profile.model)} · ${esc(profile.base)}</p>` : '<p>请先在 AI 导师中配置可用模型。</p>'}
+      ${ready ? `<p class="endpoint">${esc(profile.name)} · ${esc(profile.model)} · ${esc(profile.base)}</p>` : '<p>请先配置可用的 <a href="#settings/models">AI 模型</a>。</p>'}
       <label class="check"><input type="checkbox" name="ai" ${ai ? 'checked' : ''} ${!ready && !ai ? 'disabled' : ''}>启用 AI 关联</label>
       <label class="check"><input type="checkbox" name="consent" required autocomplete="off">允许每次手动或定时刷新时向此模型发送候选笔记的标题、正文摘要和已有关系编号。每次最多 3 批，每批最多 48 篇，每篇摘要最多 240 字。</label>
       <small>AI 只在已有笔记间建议关联，理由保存在图谱中。不会写入 Markdown 或插入双链。</small>
       <p role="alert" class="form-error"></p>
-      <div class="foot"><button type="button" data-action="close" class="plain">取消</button>
+      <div class="foot">
       <button class="primary" type="submit">保存图谱设置</button></div>
     </form>`
-    )
+    update()
     const form = $('graph-form')
     const fields = form.elements
     fields.mode.value = mode
@@ -106,7 +107,7 @@ export function graphControls(mentor, sync) {
           mentorToken: stamp,
         })
         update(saved)
-        if (form.isConnected) $('popup').close()
+        if (form.isConnected) settings(panel)
         toast('图谱设置已保存')
       } catch (e) {
         form.querySelector('.form-error').textContent = e.message

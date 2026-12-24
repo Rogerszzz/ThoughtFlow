@@ -1,6 +1,6 @@
 # ThoughtFlow 0.2 · Ubuntu 用户服务
 
-适合在单人 Linux 主机上常驻运行。使用当前用户的 systemd，不修改系统级服务、Nginx、SSH、防火墙和旧版 `thoughtflow.service`。应用只监听 `127.0.0.1`，没有网页登录。请勿直接开放公网访问。
+适合在单人 Linux 主机上常驻运行。使用当前用户的 systemd，不修改系统级服务、Nginx、SSH 或防火墙。应用只监听 `127.0.0.1`，没有网页登录。请勿直接开放公网访问。已有 0.1.4 服务或早期 0.2 实例时先看[升级说明](UPGRADE.md)。
 
 第一次试用请先看[前台启动](DEPLOYMENT.md)。下面的命令会在**执行命令的主机**安装并启用用户服务。GitHub 上的提交不会主动部署或触发更新。
 
@@ -17,17 +17,33 @@ cd ThoughtFlow-source
 ./status.sh
 ```
 
-新安装默认使用下表中的目录。已有前台 **0.2 个人库**时，请先停止前台进程，保存页面草稿和外部编辑，在首次安装时改用 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。传入包含 `knowledge/` 的根目录。示例库、0.1 数据目录、非空的普通资料目录均不能直接接管。
+新安装默认使用下表中的目录。已有前台 **0.2 个人库**时，请先停止前台进程，保存页面草稿和外部编辑，在首次安装时改用 `./install.sh --data-dir "$HOME/thoughtflow"`。传入包含 `knowledge/` 的根目录。示例库、0.1 数据目录、非空的普通资料目录均不能直接接管。
 
 | 内容 | 默认位置 | 创建时覆盖 |
 | --- | --- | --- |
-| 应用、版本和切换记录 | `~/.local/share/thoughtflow-02` | `--install-dir` |
-| 工作区 | `~/data/thoughtflow-02` | `--data-dir` |
-| 完整离线备份和临时校验副本 | `~/backup/thoughtflow-02` | `--backup-dir` |
-| 配置与操作锁 | `~/.config/thoughtflow-02` | 跟随 `XDG_CONFIG_HOME` |
+| 应用、版本和切换记录 | `~/.local/share/thoughtflow` | `--install-dir` |
+| 工作区 | `~/data/thoughtflow` | `--data-dir` |
+| 完整离线备份和临时校验副本 | `~/backup/thoughtflow` | `--backup-dir` |
+| 配置与操作锁 | `~/.config/thoughtflow`，设置了 `XDG_CONFIG_HOME` 时在其下使用 `thoughtflow` | `--config-dir` |
 | 本机入口 | [127.0.0.1:17839](http://127.0.0.1:17839/) | `--port` |
 
-源码检出、安装、工作区、备份和配置目录需要彼此独立。保留源码检出目录供后续获取提交。首次安装从已提交的 HEAD 构建，要求跟踪文件没有未提交修改。它先检查现有用户服务、目录和端口，准备独立版本，初始化或核对工作区，完成备份和副本预检，再安装 `thoughtflow-02.service`、启动、检查健康并启用。重复执行相同安装只查看状态。已有实例时不接受直接更改安装目录或端口。
+### 自定义目录
+
+首次安装时，用下面的命令替代上面的 `./install.sh`。参数可以单独使用。示例中的四个目录和源码检出目录彼此独立。
+
+```sh
+./install.sh \
+  --install-dir "$HOME/apps/thoughtflow" \
+  --config-dir "$HOME/settings/thoughtflow" \
+  --data-dir "$HOME/notes/thoughtflow" \
+  --backup-dir "$HOME/snapshots/thoughtflow" \
+  --port 17839
+./status.sh --config-dir "$HOME/settings/thoughtflow"
+```
+
+服务配置目录内的 `instance.json` 记录源码、程序、数据、备份路径和计划。日常命令从受管服务定位配置，可直接用 `./status.sh` 核对实际路径。也可向启动、停止、状态、备份、升级、回滚和清理脚本传入同一个 `--config-dir`。systemd 单元仍位于用户的 `systemd/user` 配置目录。自定义目录不会改变单元名称。
+
+保留源码检出目录供后续获取提交。首次安装从已提交的 HEAD 构建，要求跟踪文件没有未提交修改。它先检查现有用户服务、目录和端口，准备独立版本，初始化或核对工作区，完成备份和副本预检，再安装 `thoughtflow.service`、启动、检查健康并启用。重复执行相同安装只查看状态。安装参数不用于搬迁已有实例或更换端口。
 
 ## 日常命令
 
@@ -44,9 +60,9 @@ cd ThoughtFlow-source
 | `./rollback.sh` | 切回上一版程序，或恢复中断前的版本和启停状态 |
 | `./cleanup.sh` | 预览本地版本及备份的保留、跳过与拟删除清单。加 `--apply` 才执行 |
 
-未安装用户服务时，`./start.sh` 仍直接在前台运行。安装后可用 `./start.sh --local --port 17842 --root "$HOME/TF-lab"` 临时启动另一个工作区。传入前台参数时始终走前台启动器。请勿对同一工作区并发运行多个写入进程。
+未安装用户服务时，`./start.sh` 仍可直接在前台运行。安装后可用 `./start.sh --local --port 17843 --root "$HOME/TF-lab"` 临时启动另一个工作区。前台的 `--root` 选择工作区，服务的 `--config-dir` 选择已安装实例的配置目录。请勿对同一工作区并发运行多个写入进程。
 
-可选的 `~/.config/thoughtflow-02/model.env` 支持 [AI 导师](MENTOR.md) 的 `THOUGHTFLOW_BASE_URL` 和 `THOUGHTFLOW_API_KEY`，各用一行 `名称=值`。文件仅供本用户读取，权限设为 `0600`。只填信任的配置。修改后停服再启动生效。不要把真实凭据放入 Git。备份和升级都会重启原先在运行的服务，网页临时输入的密钥会丢失。
+配置目录下的可选文件 `model.env` 支持 [AI 导师](MENTOR.md) 的 `THOUGHTFLOW_BASE_URL` 和 `THOUGHTFLOW_API_KEY`，各用一行 `名称=值`。文件仅供本用户读取，权限设为 `0600`。只填信任的配置。修改后停服再启动生效。不要把真实凭据放入 Git。备份和升级都会重启原先在运行的服务，网页临时输入的密钥会丢失。
 
 ## 程序升级
 
@@ -58,38 +74,44 @@ cd ThoughtFlow-source
 4. 通过原子替换 `current` 符号链接切换应用，`previous` 指向切换前版本。原来在运行就重新启动并等待就绪。原来已停止则保持停止，下一次启动时检查 HTTP 就绪状态。
 5. 就绪检查请求 `GET /healthz`，除 HTTP 状态外，核对响应进程号、systemd 主进程与实际版本目录。整个目录无法同步时返回 503，单个坏文件在网页汇总，接口不包含笔记内容和目录。等待上限约 90 秒。
 
+若明确希望**仅本次跳过升级前备份**，同一文件库格式内可以执行 `./upgrade.sh --no-backup`。本次跳过数据副本、基于副本的预检和自动清理，仍执行程序切换和运行中服务的就绪检查。程序可以回滚，但无法用本次升级恢复数据。跨存储格式迁移不接受此选项。后续升级仍默认备份。
+
 构建失败不会停止旧服务。备份、预检或新版本启动失败时，程序尝试恢复旧链接和原启停状态，命令返回失败。若机器掉电或恢复也失败，保留 `.switch.json` 记录。先核实目录和日志，修复问题后执行 `./rollback.sh`。有未完成的维护记录时，其他切换操作会被阻止。
 
 正常回滚会先备份最新数据，再让上一版验证副本。**程序回滚始终使用当前工作区，保留升级后的新笔记。** 文件库回滚只支持兼容 `thoughtflow/workspace-0.2-files` 的版本。切回旧历史库程序需要另行恢复迁移前备份。源代码检出中的运维脚本需按需单独更新，应用更新不会执行 `git pull`。
 
 ## 备份与数据恢复
 
-备份会短暂停服。文件库副本保留正文、库号、旧路径信息、最近阅读和可用的导师记录。副本暂停两类定时任务。恢复后首次打开再生成检索和图谱。若源库已停止，备份完成后仍停止。
+备份会短暂停服。文件库副本保留正文、库号、旧路径信息、最近阅读和可用的导师记录。副本暂停图谱刷新和导师分析。恢复后首次打开再生成检索和图谱。若源库已停止，备份完成后仍停止。
+
+在「系统设置 → 数据备份」勾选「启用每日备份」，选择北京时间，调整天数、周数和月数，点击「保存备份策略」。仅当前托管实例支持网页配置。前台、示例或恢复演练库可用[离线复制](UPGRADE.md#离线备份和还原演练)。保存策略不会立即删除文件，可先运行 `./cleanup.sh` 预览下一次清理的结果。
+
+也可以用以下命令手动备份、设置时间、查看定时器或停用每日备份。
 
 ```sh
 ./backup.sh
 ./backup.sh --daily 03:30
-systemctl --user list-timers thoughtflow-02-backup.timer
+systemctl --user list-timers thoughtflow-backup.timer
 ./backup.sh --disable-daily
 ```
 
-每日备份默认关闭，使用北京时间。开启后由 `thoughtflow-02-backup.timer` 触发一次性备份服务。用户管理器重新启动时可以补执行错过的计划。建议错开 AI 分析时段。并发运维操作使用同一把锁，有冲突会拒绝后来的操作。定时器完成备份后执行保留规则，不更新软件。
+每日备份默认关闭，使用北京时间。开启后由 `thoughtflow-backup.timer` 触发一次性备份服务。用户管理器重新启动时可以补执行错过的计划。建议错开 AI 分析时段。并发运维操作使用同一把锁，有冲突会拒绝后来的操作。定时器完成备份后执行保留规则，不更新软件。
 
 备份名包含 UTC 时间、操作原因及来源提交前缀。不要手工修改 `current`、`previous` 和对应的版本内容。
 
 ## 本地自动清理
 
-手动备份、定时备份、实际升级和正常回滚成功后，管理器自动执行一次[保留规则](../scripts/retention.py)。先完成备份和程序切换，恢复原启停状态，再清理。安装、普通启停、只修改计划、版本没有变化、维护失败或中断时不触发。没有额外的清理定时器。关闭每日备份不会关闭升级后的清理。
+手动备份、定时备份、带备份的升级和正常回滚成功后，管理器自动执行一次[保留规则](../scripts/retention.py)。先完成备份和程序切换，恢复原启停状态，再清理。安装、普通启停、只修改计划、版本没有变化、维护失败或中断时不触发。没有额外的清理定时器。关闭每日备份不会关闭升级后的清理。
 
 | 管理对象 | 保留规则 |
 | --- | --- |
 | `releases/` 下的完整程序版本 | 共 3 个。当前版和回滚版优先占位，其余按构建标记时间从新到旧补足 |
 | `upgrade` 升级前备份 | 最近 3 份 |
 | `rollback` 回滚前备份 | 独立保留最近 3 份 |
-| `daily` 定时备份 | 最近 7 个自然日每天 1 份、4 个自然周每周 1 份、6 个自然月每月 1 份 |
+| `daily` 定时备份 | 默认取最近 7 个自然日、4 个自然周、6 个自然月，各周期最多 1 份。网页可分别设为 1–365 天、1–52 周、1–120 月 |
 | `manual` 手动备份和 `install` 初始备份 | 自动清理和手动执行清理都保留，需自行管理 |
 
-定时备份按北京时间划分，含当天、本周和本月，周一为每周第一天。每段时间选择现有的最后一份，同一副本可同时满足日、周、月规则。例如周日的最后一份副本若同时是月末的最后一份，只保留一个目录。没有备份的日期不补造。定时备份暂停超过半年时，仍保留最后一份。规则不更改笔记正文或库内的版本历史。
+定时备份按北京时间划分，含当天、本周和本月，周一为每周第一天。每段时间选择现有的最后一份，同一副本可同时满足日、周、月规则。例如周日的最后一份副本若同时是月末的最后一份，只保留一个目录。没有备份的日期不补造。即使全部定时副本都超出保留范围，仍保留最后一份。规则不更改笔记正文。
 
 ### 核对和执行
 
@@ -108,21 +130,21 @@ systemctl --user list-timers thoughtflow-02-backup.timer
 
 ## 恢复演练
 
-恢复数据时先参照[恢复演练](UPGRADE.md)，将所选备份复制到全新目录，用独立端口核对笔记，保留原数据。示例中的备份目录名应替换为上次备份的实际输出。
+恢复数据时先参照[恢复演练](UPGRADE.md)，将所选备份复制到全新目录，用独立端口核对笔记，保留原数据。示例按新安装的默认路径填写。自定义目录或早期实例请根据 `./status.sh` 显示的程序目录、备份目录和上次备份的实际名称替换。
 
 ```sh
-app="$HOME/.local/share/thoughtflow-02/current"
+app="$HOME/.local/share/thoughtflow/current"
 "$app/.venv-02/bin/python" "$app/scripts/copy_workspace.py" \
-  "$HOME/backup/thoughtflow-02/备份目录名" "$HOME/TF-restore-test"
-./start.sh --local --root "$HOME/TF-restore-test" --port 17842
+  "$HOME/backup/thoughtflow/备份目录名" "$HOME/TF-restore-test"
+./start.sh --local --root "$HOME/TF-restore-test" --port 17843
 ```
 
 ## 排查
 
 ```sh
-systemctl --user status thoughtflow-02.service
-journalctl --user -u thoughtflow-02.service -n 60 --no-pager
-journalctl --user -u thoughtflow-02-backup.service -n 30 --no-pager
+systemctl --user status thoughtflow.service
+journalctl --user -u thoughtflow.service -n 60 --no-pager
+journalctl --user -u thoughtflow-backup.service -n 30 --no-pager
 ```
 
 遇到同名自定义服务、覆盖配置、异常的符号链接、工作区 ID 不一致或端口冲突，先确认当前用户、实际目录和服务来源。不要删除库标记或用旧版运维脚本覆盖安装。自动化实测范围见[验证说明](VERIFICATION.md)。

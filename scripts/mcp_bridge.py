@@ -2,6 +2,7 @@
 import argparse
 from getpass import getpass
 from http.client import HTTPConnection, HTTPException
+from pathlib import Path
 import json
 import os
 import re
@@ -95,10 +96,24 @@ def file_token(path):
 
 def main():
     p = argparse.ArgumentParser(description="连接已启动的本机 ThoughtFlow 服务")
-    p.add_argument("--port", type=int, default=17839)
+    p.add_argument("--port", type=int, help="本机工作台端口，默认 17839")
+    p.add_argument("--installed", action="store_true", help="自动查找托管实例的端口和隧道令牌")
+    p.add_argument("--config-dir", type=Path, help="隧道配置目录，默认自动发现")
     p.add_argument("--check", action="store_true", help="查看已授权工具，不访问笔记或提交草稿")
     p.add_argument("--token-file", help="隧道使用的独立令牌文件，仅 POSIX，建议权限 600")
     args = p.parse_args()
+    if args.installed or args.config_dir:
+        # The tunnel uses Python -I and runs outside the checkout.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from scripts.manage import config_home, INSTANCE
+        config = config_home(args.config_dir)
+        args.token_file = args.token_file or str(config / "tunnel.token")
+        if args.port is None and (config / INSTANCE).is_file():
+            args.port = json.loads((config / INSTANCE).read_bytes()).get("port")
+    if args.port is None:
+        args.port = 17839
+    if type(args.port) is not int or not 1 <= args.port <= 65535:
+        p.error("端口应为 1 至 65535")
     token = file_token(args.token_file) if args.token_file else os.environ.get("THOUGHTFLOW_MCP_TOKEN")
     if not token and args.check and sys.stdin.isatty():
         token = getpass("MCP 令牌（输入时不显示） ")

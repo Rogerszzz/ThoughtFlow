@@ -16,8 +16,8 @@ import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICE = "thoughtflow-02.service"
-TIMER = "thoughtflow-02-backup.timer"
+SERVICE = "thoughtflow.service"
+TIMER = "thoughtflow-backup.timer"
 
 
 class Manager:
@@ -126,6 +126,7 @@ with socket.socket() as sock:
 def exercise(tmp, mgr):
     src, origin = tmp / "checkout", tmp / "origin"
     data, backups, app = tmp / "个人 笔记", tmp / "备份", tmp / "releases home"
+    config = tmp / "服务 配置"
     src.mkdir()
 
     def run(*args, cwd=src, fails=False):
@@ -151,9 +152,14 @@ def exercise(tmp, mgr):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     install = ("./install.sh", "--install-dir", app, "--data-dir", data, "--backup-dir", backups,
-               "--port", str(port))
+               "--config-dir", config, "--port", str(port))
     run(*install)
     assert mgr.active() and SERVICE in mgr.enabled
+    assert (config / "instance.json").is_file()
+    assert not (Path(mgr.env["XDG_CONFIG_HOME"]) / "thoughtflow").exists()
+    assert str(config) in run("./status.sh") and str(config) in run("./status.sh", "--config-dir", config)
+    run("./status.sh", "--config-dir", tmp / "not-installed", fails=True)
+    assert not (tmp / "not-installed").exists()
     pid = mgr.child.pid
     run(*install)
     assert mgr.child.pid == pid
@@ -174,6 +180,12 @@ def exercise(tmp, mgr):
             conn.close()
 
     token = post("/v2/access/issue", dict(name="演练", scopes=["notes", "submit"]))["token"]
+    credential = config / "tunnel.token"
+    credential.write_text(token)
+    credential.chmod(0o600)
+    assert "search_notes" in run("./examples/tunnel-stdio.sh", "--check")
+    assert "search_notes" in run("./examples/tunnel-stdio.sh", "--check", "--token-file", credential,
+                                 "--port", str(port), "--config-dir", config)
     message = dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(
         name="propose_note", arguments=dict(path="接入演练.md", content="等待人工确认", reason="验证升级")))
     draft = post("/mcp", message, token)["result"]["structuredContent"]["draft_id"]
@@ -198,7 +210,7 @@ def exercise(tmp, mgr):
     run("./stop.sh")
     run(sys.executable, "scripts/remote_mcp.py", "configure", "--root", data, "--port", str(upstream),
         "--origin", "https://mcp.example.com", "--redirect-uri", "http://127.0.0.1:35432/callback")
-    run("./start.sh")
+    run("./start.sh", "--config-dir", config)
     assert post("/v2/remote/status", {})["enabled"]
     remote_token = post("/v2/access/issue", dict(name="外部演练", scopes=["notes"], remote=True))["token"]
 
@@ -214,12 +226,21 @@ def exercise(tmp, mgr):
             conn.close()
 
     check_remote()
+    state = post("/v2/backup/status", {})
+    assert state["managed"] and state["daily"] is None and state["days"] == 7
+    originals = set(backups.iterdir())
+    policy = dict(days=12, weeks=5, months=8, daily="02:15")
+    post("/v2/backup/settings", policy)
+    assert TIMER in mgr.enabled and "02:15:00 Asia/Shanghai" in (mgr.units / TIMER).read_text()
+    post("/v2/backup/settings", dict(policy, daily=None))
+    assert TIMER not in mgr.enabled and set(backups.iterdir()) == originals
     run("./backup.sh", "--daily", "03:30")
-    assert TIMER in mgr.enabled
+    assert TIMER in mgr.enabled and "近 12 天 / 5 周 / 8 月" in run("./status.sh")
+    assert post("/v2/backup/status", {})["daily"] == "03:30"
     if shutil.which("systemd-analyze"):
-        run("systemd-analyze", "--user", "verify", "--man=no", *mgr.units.glob("thoughtflow-02*"))
+        run("systemd-analyze", "--user", "verify", "--man=no", *mgr.units.glob("thoughtflow*"))
         print("systemd unit syntax OK", flush=True)
-    job = mgr.units / "thoughtflow-02-backup.service"
+    job = mgr.units / "thoughtflow-backup.service"
     job_config = dict(line.split("=", 1) for line in job.read_text().splitlines() if "=" in line)
     result = run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
     assert "已删除" in result and not latest.exists() and manual.is_dir() and initial.is_dir()
@@ -256,11 +277,14 @@ def exercise(tmp, mgr):
     run("./stop.sh")
     run("./backup.sh")
     assert not mgr.active()
-    run("./upgrade.sh", "--commit", second)
+    snapshots = set(backups.iterdir())
+    run("./upgrade.sh", "--commit", second, "--no-backup")
+    assert snapshots == set(backups.iterdir())
     assert not mgr.active() and (app / "current").resolve().name == second
     run("./start.sh")
     assert mgr.active() and note.read_bytes() == after
     check_remote()
+    assert post("/v2/backup/status", {})["days"] == 12
     assert post("/v2/review/detail", dict(id=draft))["state"] == "pending"
     assert post("/mcp", message, token)["result"]["structuredContent"]["draft_id"] == draft
     assert not (data / "knowledge/接入演练.md").exists()

@@ -50,7 +50,7 @@ def source_commit(source, *, local=False, commit=None):
         ref = "HEAD"
     else:
         # Keep the user's branch, local edits and FETCH_HEAD untouched.
-        ref = "refs/thoughtflow-02/upgrade"
+        ref = "refs/thoughtflow/upgrade"
         git("fetch", "--no-tags", "--no-write-fetch-head", "origin", f"refs/heads/{BRANCH}:{ref}")
     sha = revision(git("rev-parse", "--verify", ref + "^{commit}"))
     require(git("cat-file", "-t", sha + ":scripts/manage.py") == "blob", "此提交不支持服务管理")

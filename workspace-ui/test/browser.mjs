@@ -2,6 +2,7 @@
 import { exerciseGraph, exerciseCatalog } from './graph.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
+import { exerciseSettings } from './settings.mjs'
 import { chromium } from 'playwright'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -232,6 +233,8 @@ try {
   await inside('[name=base]').fill(base)
   await inside('[name=model]').fill('demo')
   await click('保存并使用')
+  await inside('#pref-panel .profiles').filter({ hasText: '本机演示' }).waitFor()
+  await click('AI 导师')
   await p.getByRole('button', { name: '立即分析' }).waitFor()
   await exerciseGraph(p, folder)
   await click('AI 导师')
@@ -243,13 +246,15 @@ try {
   assert.match(await inside('.reports .advice').first().innerText(), /演示建议/)
   assert.match(await inside('.reports').innerText(), /读取 [1-3] 篇全文/)
   await click('设置')
-  assert.equal(await inside('#allow-text').isChecked(), false)
+  assert.equal(await inside('#schedule-text').isChecked(), false)
   await inside('#when').fill('19:35')
   await click('确认启用')
   await p.getByText('每天 19:35 · 北京时间').waitFor()
-  await click('设置')
+  await p.reload()
+  await p.getByText('每天 19:35 · 北京时间').waitFor()
   await click('暂停计划')
   await p.getByText('尚未启用').waitFor()
+  await click('AI 导师')
   await click('分析历史')
   await wait('#popup summary')
   await click('关闭')
@@ -271,6 +276,7 @@ try {
   await exerciseReviews(p, url, folder)
   await exerciseRemote(p, url)
   await exerciseCatalog(p, folder)
+  await exerciseSettings(p, url)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'

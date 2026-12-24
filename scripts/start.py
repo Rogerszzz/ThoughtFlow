@@ -51,6 +51,15 @@ def prepare(rebuild):
         check.write_text(wanted)
 
 
+def default_root(example=False):
+    home = Path.home()
+    root = home / "examples" / "thoughtflow" if example else home / "thoughtflow"
+    legacy = home / ("ThoughtFlow-02-example" if example else "ThoughtFlow-02")
+    if not (root / ".thoughtflow-workspace.json").is_file() and (legacy / ".thoughtflow-workspace.json").is_file():
+        return legacy
+    return root
+
+
 def main():
     p = argparse.ArgumentParser(description="ThoughtFlow 0.2 本地启动器")
     p.add_argument("--root", type=Path, help="可选，覆盖默认工作区目录")
@@ -65,8 +74,7 @@ def main():
     port = args.port if args.port is not None else (17840 if args.example else 17839)
     if not 0 <= port <= 65535:
         p.error("端口无效")
-    folder = "ThoughtFlow-02-example" if args.example else "ThoughtFlow-02"
-    root = (args.root or Path.home() / folder).expanduser().resolve()
+    root = (args.root or default_root(args.example)).expanduser().resolve()
     prepare(args.rebuild)
     if args.prepare_only:
         return

@@ -14,12 +14,26 @@ from scripts.service import require
 
 BEIJING = timezone(timedelta(hours=8))
 RELEASES, BEFORE_SWITCH = 3, 3
-DAYS, WEEKS, MONTHS = 7, 4, 6
-SUMMARY = (f"程序 {RELEASES} 版 · 升级前、回滚前各 {BEFORE_SWITCH} 份 · "
-           f"近 {DAYS} 天 / {WEEKS} 周 / {MONTHS} 月 · 手动和安装备份长期保留")
+DEFAULTS = dict(days=7, weeks=4, months=6)
+LIMITS = dict(days=365, weeks=52, months=120)
 STAMP = ".thoughtflow-backup.json"
 BACKUP = re.compile(r"([0-9]{8}T[0-9]{6}\.[0-9]{6}Z)-(install|manual|upgrade|rollback|daily)-([0-9a-f]{12})")
 INVALID = (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def windows(info):
+    """Never silently substitute shorter windows for a malformed configuration."""
+    values = info.get("retention", DEFAULTS)
+    require(isinstance(values, dict) and values.keys() == LIMITS.keys() and
+            all(type(values[k]) is int and 1 <= values[k] <= limit for k, limit in LIMITS.items()),
+            "备份保留期限须为整数，天 1–365、周 1–52、月 1–120")
+    return values.copy()
+
+
+def summary(info):
+    w = windows(info)
+    return (f"程序 {RELEASES} 版 · 升级前、回滚前各 {BEFORE_SWITCH} 份 · "
+            f"近 {w['days']} 天 / {w['weeks']} 周 / {w['months']} 月 · 手动和安装备份长期保留")
 
 
 @dataclass(frozen=True)
@@ -93,21 +107,21 @@ def inspect_backup(path, vault):
     return Entry(path, kind, when, tuple(ids))
 
 
-def period_keys(when, now):
+def period_keys(when, now, policy):
     """Calendar windows include the current day, Monday-based week and month."""
     day = when.astimezone(BEIJING).date()
     today = now.astimezone(BEIJING).date()
     week = day - timedelta(days=day.weekday())
     monday = today - timedelta(days=today.weekday())
-    if 0 <= (today - day).days < DAYS:
+    if 0 <= (today - day).days < policy["days"]:
         yield "日", day
-    if 0 <= (monday - week).days < WEEKS * 7:
+    if 0 <= (monday - week).days < policy["weeks"] * 7:
         yield "周", week
-    if 0 <= (today.year - day.year) * 12 + today.month - day.month < MONTHS:
+    if 0 <= (today.year - day.year) * 12 + today.month - day.month < policy["months"]:
         yield "月", (day.year, day.month)
 
 
-def keep_reasons(entries, now, current, previous):
+def keep_reasons(entries, now, current, previous, policy=DEFAULTS):
     """Select one newest daily snapshot per bucket, with no extra copies on disk."""
     keep = {}
     seen = set()
@@ -132,7 +146,7 @@ def keep_reasons(entries, now, current, previous):
             if counts[kind] <= BEFORE_SWITCH:
                 keep[path] = "近期升级前备份" if kind == "upgrade" else "近期回滚前备份"
         elif kind == "daily":
-            keys = list(period_keys(item.when, now))
+            keys = list(period_keys(item.when, now, policy))
             labels = [key[0] for key in keys if key not in seen]
             if labels:
                 keep[path] = "/".join(labels) + "保留点"
@@ -246,9 +260,9 @@ def cleanup(inst, *, apply=False, automatic=False, now=None):
                 if not automatic:
                     print(f"跳过 {path.name!r} · {error}")
     require(set(pins) - {None} <= {e.path for e in entries}, "当前或回滚版本无法安全确认")
-    keep = keep_reasons(entries, now, *pins)
+    keep = keep_reasons(entries, now, *pins, policy=windows(inst.info))
     if not automatic:
-        print(SUMMARY)
+        print(summary(inst.info))
     count = failures = 0
     for item in entries:
         if item.path in keep:

@@ -8,8 +8,8 @@ Windows 双击 [Example.cmd](../Example.cmd)。Linux 或 macOS 在工程根目�
 
 | 平台 | 默认可编辑目录 | 在另一个端口创建全新演练库 |
 | --- | --- | --- |
-| Windows PowerShell | `$HOME\ThoughtFlow-02-example\knowledge` | `.\Example.cmd --root "$HOME\TF-example-02" --port 17843` |
-| Linux / macOS | `~/ThoughtFlow-02-example/knowledge/` | `./example.sh --root "$HOME/TF-example-02" --port 17843` |
+| Windows PowerShell | `$HOME\examples\thoughtflow\knowledge` | `.\Example.cmd --root "$HOME\TF-lab" --port 17843` |
+| Linux / macOS | `~/examples/thoughtflow/knowledge/` | `./example.sh --root "$HOME/TF-lab" --port 17843` |
 
 重复启动同一个库会保留修改。要从头体验，请给 `--root` 指定另一个空目录或尚不存在的目录。个人库使用不同的入口和端口。升级旧格式的示例库前，先阅读[迁移说明](../docs/UPGRADE.md)。
 
@@ -25,17 +25,17 @@ Windows 双击 [Example.cmd](../Example.cmd)。Linux 或 macOS 在工程根目�
 
 在第二个终端、项目根目录运行 `python examples/demo_model.py`。Windows 可用 `py -3 examples\demo_model.py`，Linux 或 macOS 可用 `python3 examples/demo_model.py`。[模拟接口](demo_model.py)只监听本机，可用 `--port` 改端口。它按请求类型返回固定示例，不调用外部模型。
 
-1. 打开「AI 导师 → 配置模型 → 添加模型」。名称可填「本机演示」，根地址填 `http://127.0.0.1:17841/v1`，模型 ID 填 `demo`，密钥留空。
+1. 打开「系统设置 → AI 模型 → 添加模型」。名称可填「本机演示」，根地址填 `http://127.0.0.1:17841/v1`，模型 ID 填 `demo`，密钥留空。
 2. 在任意笔记中选一段原文点「问 AI」，连续提问两次。第二次会显示带入了一轮对话。
-3. 点「立即分析」，核对发送范围。首次可只发送概览、摘要与关系。再试一次并允许按需读取全文，模拟接口会请求第一篇候选。报告可查看推荐依据、学习切入点和来源，历史会显示实际读取篇数。
-4. 如需验证图谱推断，另在「图谱设置」勾选「启用 AI 关联」并确认发送范围。保存设置后点「刷新」，按「AI 推断」筛选，点击推断连线查看「演示关联」和两端笔记。正文与 YAML 保持原样。
-5. 体验完成后，若启用了每日分析，请暂停计划。可取消 AI 关联并再次刷新，回到原文引用图。用 Ctrl+C 停止模拟服务。使用真实模型前请看[权限和发送范围](../docs/MENTOR.md)。
+3. 点「AI 导师 → 立即分析」，核对发送范围。首次可只发送概览、摘要与关系。再试一次并允许按需读取全文，模拟接口会请求第一篇候选。报告可查看推荐依据、学习切入点和来源，历史会显示实际读取篇数。
+4. 如需验证图谱推断，另在「系统设置 → 图谱刷新」勾选「启用 AI 关联」并确认发送范围。保存设置后点「刷新」，按「AI 推断」筛选，点击推断连线查看「演示关联」和两端笔记。正文与 YAML 保持原样。
+5. 在「系统设置 → 导师定时」尝试开启每日分析，演示结束后暂停计划。可取消 AI 关联并再次刷新，回到原文引用图。用 Ctrl+C 停止模拟服务。使用真实模型前请看[权限和发送范围](../docs/MENTOR.md)。
 
 ## 试用四条审核草稿
 
 **直接在网页体验**。在一份未改名的示例库打开「草稿审核 → 载入示例草稿」。无需令牌和模型。可以预览「输入整形」的补充、从「四阶 S 形轨迹」到「加速度频谱」的双链、新笔记「模态参与因子」及一条学习偏好。提交本身不修改正文。按原样全部批准后刷新图谱，会得到 20 篇笔记、31 条有向原文引用和 1 条已确认记忆。
 
-**从 MCP 客户端提交**。另开一份尚未载入示例草稿的库，在「草稿审核 → 连接 AI」创建示例客户端，勾选读取笔记、提交草稿和个人记忆。示例服务默认端口为 17840。在第二个终端执行以下命令，按提示输入示例令牌。若服务端口有变，请同步调整两行命令。
+**从 MCP 客户端提交**。另开一份尚未载入示例草稿的库，在「系统设置 → MCP 接入 → 新建令牌」创建示例客户端，勾选读取笔记、提交草稿和个人记忆。示例服务默认端口为 17840。在第二个终端执行以下命令，按提示输入示例令牌。若服务端口有变，请同步调整两行命令。
 
 ```sh
 python scripts/mcp_bridge.py --port 17840 --check
@@ -51,6 +51,6 @@ python examples/mcp_demo.py --port 17840
 | OpenCode V2 通过 OAuth 连接 | [opencode-oauth.json](opencode-oauth.json)，示例回调为 `http://127.0.0.1:35432/callback` |
 | OpenCode V2 使用独立令牌 | [opencode-bearer.json](opencode-bearer.json)，从环境读取已获远程授权的凭据 |
 | 专用 HTTPS 代理 | [thoughtflow-mcp.conf](nginx/thoughtflow-mcp.conf)，上游指向 17842 |
-| OpenAI Secure MCP Tunnel | [tunnel-stdio.sh](tunnel-stdio.sh)，只连接本机 17839，需准备专用令牌文件 |
+| OpenAI Secure MCP Tunnel | [tunnel-stdio.sh](tunnel-stdio.sh)，可自动读取受管本机端口和专用令牌，支持 `--config-dir`、`--port` 和 `--token-file` |
 
 以上模板默认不启用。按[远程接入说明](../docs/REMOTE_MCP.md)替换自己的地址、回调和端口。两个 OpenCode 示例二选一，请保留已有配置。
