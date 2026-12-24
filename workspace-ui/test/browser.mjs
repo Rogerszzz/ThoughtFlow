@@ -2,7 +2,7 @@
 import { exerciseGraph, exerciseCatalog } from './graph.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
-import { exerciseSettings } from './settings.mjs'
+import { exerciseCredentials, exerciseSettings } from './settings.mjs'
 import { chromium } from 'playwright'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -11,14 +11,22 @@ import { mkdtemp, mkdir, readFile, writeFile, rename, rm, access } from 'node:fs
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const root = await mkdtemp(join(tmpdir(), 'thoughtflow-browser-'))
+const sandbox = await mkdtemp(join(tmpdir(), 'thoughtflow-browser-'))
+const root = join(sandbox, 'workspace')
 const cwd = resolve('..')
 const python = process.env.PYTHON || 'python'
 const cmd = ['-m', 'thoughtflow', '--root', root, 'workspace']
-const env = { ...process.env, PYTHONUTF8: '1' }
+const env = {
+  ...process.env,
+  PYTHONUTF8: '1',
+  XDG_CONFIG_HOME: join(sandbox, 'config'),
+  THOUGHTFLOW_BASE_URL: 'http://127.0.0.1:1/v1',
+  THOUGHTFLOW_API_KEY: 'fake-browser-environment',
+}
 const folder = join(root, 'knowledge')
 let server, browser, provider
 try {
+  await mkdir(root)
   execFileSync(python, [...cmd, 'init'], { cwd, env })
   const port = execFileSync(
     python,
@@ -234,6 +242,7 @@ try {
   await inside('[name=model]').fill('demo')
   await click('保存并使用')
   await inside('#pref-panel .profiles').filter({ hasText: '本机演示' }).waitFor()
+  await exerciseCredentials(p, url, env.THOUGHTFLOW_BASE_URL)
   await click('AI 导师')
   await p.getByRole('button', { name: '立即分析' }).waitFor()
   await exerciseGraph(p, folder)
@@ -289,5 +298,5 @@ try {
     server.kill()
     await stopped
   }
-  await rm(root, { recursive: true, force: true })
+  await rm(sandbox, { recursive: true, force: true })
 }

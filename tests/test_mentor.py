@@ -47,12 +47,28 @@ class MentorTests(unittest.TestCase):
             self.assertNotIn(self.note["id"], {n["id"] for n in Workspace(Path(other)).graph()["nodes"]})
         self.assertEqual(self.ws.scan()["changed"], 0)
 
-    def test_local_transport_and_in_memory_secrets(self):
-        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    def test_local_transport_and_persistent_secrets(self):
+        # Keep the sample graph but exercise personal workspace credentials.
+        with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, XDG_CONFIG_HOME=config):
+            (self.ws.store.runtime / "demo-vault").unlink()
+            self.app = WorkspaceApp(self.ws)
+            self.app.refresh()
+            self.ai = self.app.mentor
+            self._exercise_transport()
+
+    def _exercise_transport(self):
+        class AuthenticatedModel(Handler):
+            def do_POST(self):
+                if self.headers.get("Authorization") != "Bearer test-key-only":
+                    return self.send_error(401)
+                super().do_POST()
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), AuthenticatedModel) as server:
             worker = threading.Thread(target=server.serve_forever, args=(0.02,))
             worker.start()
             try:
                 self.configure(base=f"http://127.0.0.1:{server.server_port}/v1", key="test-key-only")
+                self.ai = self.app.mentor = Mentor(self.app)
                 result = self.call("ask", id=self.note["id"], rev=self.note["rev"], excerpt=self.note["body"][:20],
                                    question="举例", history=[dict(question="为什么", answer="举例说明")])
                 self.assertIn("1 轮", result["answer"])
@@ -72,8 +88,7 @@ class MentorTests(unittest.TestCase):
         self.assertEqual(record["read"], 1)
         self.assertEqual(len(record["topics"][0]["refs"]), 1)
         self.assertEqual(len(record["topics"][1]["refs"]), 2)
-        with self.assertRaisesRegex(Error, "密钥"):
-            restarted.connection()
+        self.assertEqual(restarted.connection()[1], "test-key-only")
         self.assertEqual(self.ws.scan()["notes"], 19)
 
     def test_url_and_key_binding_and_model_switch(self):
@@ -307,7 +322,7 @@ class InferenceTests(unittest.TestCase):
         from types import SimpleNamespace
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        ws = SimpleNamespace(store=SimpleNamespace(id="test", runtime=Path(tmp.name)))
+        ws = SimpleNamespace(store=SimpleNamespace(id="test", root=Path(tmp.name), runtime=Path(tmp.name)))
         self.app = SimpleNamespace(ws=ws, lock=threading.RLock())
         self.ai = self.app.mentor = Mentor(self.app)
         self.config = dict(action="save", name="demo", model="local", base="http://127.0.0.1:17841/v1")

@@ -62,7 +62,9 @@ cd ThoughtFlow-source
 
 未安装用户服务时，`./start.sh` 仍可直接在前台运行。安装后可用 `./start.sh --local --port 17843 --root "$HOME/TF-lab"` 临时启动另一个工作区。前台的 `--root` 选择工作区，服务的 `--config-dir` 选择已安装实例的配置目录。请勿对同一工作区并发运行多个写入进程。
 
-配置目录下的可选文件 `model.env` 支持 [AI 导师](MENTOR.md) 的 `THOUGHTFLOW_BASE_URL` 和 `THOUGHTFLOW_API_KEY`，各用一行 `名称=值`。文件仅供本用户读取，权限设为 `0600`。只填信任的配置。修改后停服再启动生效。不要把真实凭据放入 Git。备份和升级都会重启原先在运行的服务，网页临时输入的密钥会丢失。
+「系统设置 → AI 模型」保存的[各模型密钥](MENTOR.md#保存和更换-api-密钥)以明文存放在配置目录的 `secrets.json`，权限为 `0600`。备份和升级仍会重启原先在运行的服务，原库会自动加载密钥。工作区副本不含这个文件。
+
+配置目录下的可选文件 `model.env` 支持 `THOUGHTFLOW_BASE_URL` 和 `THOUGHTFLOW_API_KEY`，各用一行 `名称=值`。仅在未保存密钥且地址匹配时使用。权限设为 `0600`，修改后停服再启动生效。不要把真实凭据放入 Git。
 
 ## 程序升级
 

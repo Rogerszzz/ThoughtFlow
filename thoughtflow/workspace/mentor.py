@@ -1,5 +1,6 @@
 """Read-only note Q&A and scheduled learning suggestions. One owner per workspace."""
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import threading
 from ..knowledge import field
 from ..store import Error, atomic, check, dumps, uid
 from . import models
+from .credentials import Credentials
 from .inference import MAX_NOTES, title
 
 ZONE = timezone(timedelta(hours=8))
@@ -139,7 +141,6 @@ class Mentor:
     def __init__(self, app):
         self.app = app
         self.path = app.ws.store.runtime / "mentor.json"
-        self.keys = {}
         self.worker = None
         self.token = uid("ai")
         self.state = dict(profiles=[], active="", schedule=dict(time="20:00", due=None, fullText=False), history=[])
@@ -147,6 +148,9 @@ class Mentor:
             try:
                 saved = json.loads(self.path.read_bytes())
                 check(saved["vault"] == app.ws.store.id, "导师记录与当前库不匹配")
+                profiles = saved["profiles"]
+                check(isinstance(profiles, list) and len({p["id"] for p in profiles}) == len(profiles),
+                      "模型配置 ID 重复或无效")
                 self.state = saved
                 for item in self.state["history"]:
                     if item["status"] == "running":
@@ -157,17 +161,29 @@ class Mentor:
                 self.state = dict(profiles=[], active="", schedule=dict(time="20:00", due=None, fullText=False),
                                   history=[], fault="导师记录异常，请检查 runtime/mentor.json")
         self.state["vault"] = app.ws.store.id
+        self.credentials = Credentials(app.ws.store)
+        self.keys = self.credentials.load(self.state["profiles"])
 
-    def commit(self):
-        atomic(self.path, dumps(self.state).encode())
+    def commit(self, state=None):
+        pending = self.state if state is None else state
+        atomic(self.path, dumps(pending).encode())
+        self.state = pending
         self.token = uid("ai")
 
-    def get_key(self, profile):
-        return self.keys.get(profile["id"]) or models.configured_key(profile["base"])
+    def credential(self, profile):
+        stored = self.keys.get(profile["id"])
+        if stored and stored["base"] == profile["base"]:
+            return stored["key"], "stored"
+        key = models.configured_key(profile["base"])
+        return key, "environment" if key else "none"
 
     def public(self):
-        return {**self.state, "profiles": [
-            dict(p, hasKey=bool(self.get_key(p))) for p in self.state["profiles"]]}
+        profiles = []
+        for p in self.state["profiles"]:
+            _, source = self.credential(p)
+            public = {k: p[k] for k in ("id", "name", "base", "remote", "model", "requiresKey")}
+            profiles.append(dict(public, hasKey=source != "none", credentialSource=source))
+        return dict(self.state, profiles=profiles, credentialError=self.credentials.error)
 
     def profile(self, pid):
         return next((p for p in self.state["profiles"] if p["id"] == pid), None)
@@ -175,50 +191,60 @@ class Mentor:
     def connection(self):
         p = self.profile(self.state["active"])
         check(p, "请先在「系统设置 → AI 模型」中配置模型", 409)
-        key = self.get_key(p)
+        key, _ = self.credential(p)
         check(key or not p["requiresKey"], "请重新填写 API 密钥或配置匹配的环境变量", 409)
         return p, key
 
     def configure(self, data):
         action = data.get("action")
-        profiles = self.state["profiles"]
+        profiles = self.state["profiles"].copy()
         pid = data.get("id", "")
         old = self.profile(pid)
         check(not pid or old, "未找到模型配置", 404)
+        active = self.state["active"]
+        keys = self.keys.copy()
+        change = nullcontext()
         if action == "save":
             check(old or len(profiles) < 12, "最多保存 12 个配置")
             remote = data.get("remote") is True
             base = models.validate_url(data.get("base"), remote)
             key = field(data.get("key", ""), 4096, True)
             check(all(32 < ord(c) < 127 for c in key), "密钥格式无效")
-            if not key and old and old["base"] == base and not data.get("clear"):
-                key = self.keys.get(pid, "")
+            clear = data.get("clear") is True
+            check(not (key and clear), "请勿同时填写并清除密钥")
             pid = pid or uid("mp")
+            same = old and old["base"] == base
+            if key or (old and (clear or not same) and old["requiresKey"]):
+                change = self.credentials.change(pid, base, key)
+                if key:
+                    keys[pid] = dict(base=base, key=key)
+                else:
+                    keys.pop(pid, None)
             p = dict(id=pid, name=field(data.get("name"), 60), base=base, remote=remote,
                      model=field(data.get("model"), 160),
-                     requiresKey=bool(key or models.configured_key(base) or (
-                         old and old["base"] == base and old["requiresKey"] and not data.get("clear"))))
-            if key:
-                self.keys[pid] = key
-            else:
-                self.keys.pop(pid, None)
+                     requiresKey=bool(pid in keys or models.configured_key(base) or (
+                         same and old["requiresKey"] and not clear)))
             if old:
                 profiles[profiles.index(old)] = p
             else:
                 profiles.append(p)
-            self.state["active"] = pid
+            active = pid
         elif action == "select" and old:
-            self.state["active"] = pid
+            active = pid
         elif action == "delete" and old:
             profiles.remove(old)
-            self.keys.pop(pid, None)
-            if self.state["active"] == pid:
-                self.state["active"] = ""
+            if old["requiresKey"]:
+                change = self.credentials.change(pid, old["base"], "")
+            keys.pop(pid, None)
+            if active == pid:
+                active = ""
         else:
             raise Error("模型操作无效")
-        # Never transfer unattended sending permission to a changed destination.
-        self.state["schedule"].update(due=None, fullText=False)
-        self.commit()
+        # Publish both changes under the workspace lock. Keep live history references.
+        schedule = dict(self.state["schedule"], due=None, fullText=False)
+        with change:
+            self.commit(dict(self.state, profiles=profiles, active=active, schedule=schedule))
+        self.keys = keys
 
     def require_current(self, data):
         check(not self.state.get("fault"), "导师记录异常，暂不可用", 409)

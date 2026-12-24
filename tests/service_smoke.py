@@ -164,6 +164,11 @@ def exercise(tmp, mgr):
     run(*install)
     assert mgr.child.pid == pid
 
+    model_keys = {name: secrets.token_urlsafe(24) for name in ("model-a", "model-b")}
+
+    def no_keys(content):
+        assert all(key.encode() not in content for key in model_keys.values())
+
     def post(path, payload, token=None):
         conn = HTTPConnection("127.0.0.1", port, timeout=5)
         try:
@@ -175,7 +180,9 @@ def exercise(tmp, mgr):
             conn.request("POST", path, json.dumps(payload), headers)
             response = conn.getresponse()
             assert response.status == 200
-            return json.load(response)
+            raw = response.read()
+            no_keys(raw)
+            return json.loads(raw)
         finally:
             conn.close()
 
@@ -226,6 +233,22 @@ def exercise(tmp, mgr):
             conn.close()
 
     check_remote()
+    # Two profiles can use the same provider without sharing a credential.
+    for name, key in model_keys.items():
+        post("/v2/ai/config", dict(action="save", name=name, model=name, key=key,
+                                   base="http://127.0.0.1:17841/v1", token=post("/v2/state", {})["mentorToken"]))
+
+    def check_models():
+        profiles = post("/v2/state", {})["mentor"]["profiles"]
+        assert len(profiles) == 2 and {p["model"] for p in profiles} == set(model_keys)
+        assert all(p["hasKey"] and p["credentialSource"] == "stored" for p in profiles)
+        store = config / "secrets.json"
+        assert store.stat().st_mode & 0o777 == 0o600
+        raw = store.read_bytes()
+        assert all(key.encode() in raw for key in model_keys.values())
+        assert not (Path(mgr.env["XDG_CONFIG_HOME"]) / "thoughtflow/secrets.json").exists()
+
+    check_models()
     state = post("/v2/backup/status", {})
     assert state["managed"] and state["daily"] is None and state["days"] == 7
     originals = set(backups.iterdir())
@@ -242,10 +265,14 @@ def exercise(tmp, mgr):
         print("systemd unit syntax OK", flush=True)
     job = mgr.units / "thoughtflow-backup.service"
     job_config = dict(line.split("=", 1) for line in job.read_text().splitlines() if "=" in line)
+    pid = mgr.child.pid
     result = run(*shlex.split(job_config["ExecStart"]), cwd=job_config["WorkingDirectory"])
     assert "已删除" in result and not latest.exists() and manual.is_dir() and initial.is_dir()
     assert mgr.active() and len(list(backups.glob("*-daily-*"))) == 1
+    assert mgr.child.pid != pid and post("/v2/backup/status", {})["daily"] == "03:30"
+    check_models()
     daily, = backups.glob("*-daily-*")
+    assert len(json.loads((daily / "runtime/mentor.json").read_bytes())["profiles"]) == 2
     assert (daily / "runtime/reviews.sqlite").is_file()
     assert not (daily / "runtime/mcp-access.json").exists()
     assert not (daily / "runtime/remote-oauth.sqlite").exists()
@@ -266,14 +293,17 @@ def exercise(tmp, mgr):
     result = run("./upgrade.sh", fails=True)
     assert "健康检查失败" in result and mgr.active() and not (app / "previous").exists()
     assert (app / "current").resolve().name == first and not (app / ".switch.json").exists()
+    check_models()
     run("./upgrade.sh")
     assert second in run("./status.sh") and mgr.active()
     assert (app / "current").resolve().name == second
+    check_models()
     assert run("git", "rev-parse", "HEAD").strip() == first
     after = note.read_bytes() + b"after upgrade\n"
     note.write_bytes(after)
     run("./rollback.sh")
     assert note.read_bytes() == after and mgr.active() and (app / "current").resolve().name == first
+    check_models()
     run("./stop.sh")
     run("./backup.sh")
     assert not mgr.active()
@@ -283,6 +313,7 @@ def exercise(tmp, mgr):
     assert not mgr.active() and (app / "current").resolve().name == second
     run("./start.sh")
     assert mgr.active() and note.read_bytes() == after
+    check_models()
     check_remote()
     assert post("/v2/backup/status", {})["days"] == 12
     assert post("/v2/review/detail", dict(id=draft))["state"] == "pending"
@@ -290,7 +321,15 @@ def exercise(tmp, mgr):
     assert not (data / "knowledge/接入演练.md").exists()
     run("./stop.sh")
     assert manual.is_dir() and initial.is_dir()
-    print("PASS install, retention, timer, backups, remote upgrade, failed health, recovery, rollback and MCP continuity",
+    for folder in (data, backups):
+        for path in folder.rglob("*"):
+            assert path.name != "secrets.json"
+            if path.is_file():
+                no_keys(path.read_bytes())
+    no_keys(mgr.log.read_bytes())
+    assert not (src / "secrets.json").exists()
+    run("git", "check-ignore", "secrets.json")
+    print("PASS install, retention, timer, backups, upgrade, failed health, recovery, rollback, model keys and MCP",
           flush=True)
 
 

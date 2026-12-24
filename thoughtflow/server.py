@@ -75,10 +75,14 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_call(self.post_route)
 
 
-@contextlib.contextmanager
 def owner(store):
     # The index, web listener and advisor share a single writer.
-    with (store.runtime/'scheduler.lock').open('a+b') as f:
+    return file_lock(store.runtime/'scheduler.lock', '此数据目录已有工作台在运行或无法获取锁')
+
+
+@contextlib.contextmanager
+def file_lock(path, busy):
+    with path.open('a+b') as f:
         if not f.tell():
             f.write(b'0')
             f.flush()
@@ -91,5 +95,5 @@ def owner(store):
                 import fcntl
                 fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
         except OSError as ex:
-            raise Error('此数据目录已有工作台在运行或无法获取锁') from ex
+            raise Error(busy) from ex
         yield

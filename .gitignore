@@ -11,6 +11,9 @@ __pycache__/
 /runtime/
 /private/
 *.key
+secrets.json
+secrets.lock
+model.env
 *.token
 *.zip
 .DS_Store

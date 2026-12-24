@@ -12,9 +12,14 @@ const ai = (id, label, value = '', cls = 'plain', symbol = '') =>
   `<button class="${cls}" data-ai="${id}" data-value="${esc(value)}">${symbol ? icon(symbol) : ''}${label}</button>`
 
 export function advisor(refresh, go) {
-  let state, token, model
+  let state, token, model, demo
   const current = () => state.profiles.find((p) => p.id === state.active)
   const loaded = () => current() && (!current().requiresKey || current().hasKey)
+  function keyStatus(profile) {
+    if (profile.credentialSource === 'environment') return '使用环境变量'
+    if (profile.hasKey) return demo ? '临时密钥' : '密钥已保存'
+    return profile.requiresKey ? '待填写密钥' : '免密钥'
+  }
   const latest = () => state?.history.find((r) => r.status === 'done')
   const endpoint = () => `<p class="endpoint">${esc(current()?.name)} · ${esc(current()?.base)}</p>`
   const isFresh = (item) => item.refs.every((r) => model.byId.get(r.id)?.rev === r.rev)
@@ -72,7 +77,7 @@ export function advisor(refresh, go) {
         <header><h2>${icon('Settings2')}模型</h2>${ai('settings', '管理')}</header>
         <strong>${esc(p?.name || '未配置')}</strong>
         <p>${esc(p?.model || '笔记问答和导师共用当前模型。')}</p>
-        ${p ? endpoint() : ''}${p && !loaded() ? '<p class="form-error">请重新填写密钥。</p>' : ''}
+        ${p ? endpoint() : ''}${p && !loaded() ? `<p class="form-error">${esc(state.credentialError || '请重新填写密钥。')}</p>` : ''}
       </section><section class="panel settings">
         <header><h2>${icon('Clock3')}定时分析</h2>${ai('schedule', '设置')}</header>
         <strong>${next}</strong>
@@ -104,11 +109,12 @@ export function advisor(refresh, go) {
     panel.innerHTML = `<header><h2>模型配置</h2>${ai('edit', '添加模型', '', 'primary', 'Plus')}</header>
       <p>笔记问答、AI 导师和图谱关联共用当前模型。各项自动任务需分别授权。</p>
       ${state.fault ? `<p class="form-error">${esc(state.fault)}</p>` : ''}
+      ${state.credentialError ? `<p class="form-error" role="alert">${esc(state.credentialError)}</p>` : ''}
       <div class="profiles">${
         state.profiles
           .map(
             (p) =>
-              `<div><div><b>${esc(p.name)}</b><small>${esc(p.model)} · ${p.hasKey ? '已提供密钥' : p.requiresKey ? '待填写密钥' : '免密钥'}</small><code>${esc(p.base)}</code></div>
+              `<div><div><b>${esc(p.name)}</b><small>${esc(p.model)} · ${keyStatus(p)}</small><code>${esc(p.base)}</code></div>
        <footer>${p === current() ? '<span class="kind">当前使用</span>' : ai('select', '使用', p.id)}
          ${ai('edit', '编辑', p.id)}${ai('remove', '移除', p.id)}</footer></div>`
           )
@@ -116,7 +122,7 @@ export function advisor(refresh, go) {
         `<div class="pref-empty">${icon('Sparkles')}<h3>尚未添加模型</h3>
           <p>添加兼容 OpenAI 的接口后，即可在笔记中提问。</p></div>`
       }</div>
-       <p class="pref-note">编辑、切换或移除模型会暂停导师定时分析。网页填写的密钥仅在本次服务运行期间有效。</p>
+       <p class="pref-note">编辑、切换或移除模型会暂停导师定时分析。${demo ? '示例库的密钥只在本次服务运行期间有效。' : '各模型的密钥独立保存，备份完成或服务重启后仍可使用。'}</p>
        <p id="pref-error" class="form-error" role="alert"></p>`
   }
   function configure(id) {
@@ -128,9 +134,10 @@ export function advisor(refresh, go) {
       <label>配置名称<input name="name" required maxlength="60" value="${esc(p?.name)}" placeholder="例如，个人学习"></label>
       <label>API 根地址<input name="base" type="url" required value="${esc(p?.base)}" placeholder="http://127.0.0.1:11434/v1"></label>
       <label>模型 ID<input name="model" required maxlength="160" value="${esc(p?.model)}" placeholder="服务提供的模型名"></label>
-      <label>API 密钥<input name="key" type="password" autocomplete="new-password" placeholder="${p?.hasKey ? '留空保留同一地址的密钥' : '本地免密钥服务可以留空'}"></label>
-      <small>在这里输入的密钥只保存在当前服务进程内，重启后需重新填写。</small>
-      ${p?.requiresKey ? '<label class="check"><input name="clear" type="checkbox">清除进程内密钥</label>' : ''}
+      <label>API 密钥<input name="key" type="password" maxlength="4096" autocomplete="new-password" placeholder="${p?.hasKey ? '留空保留同一地址的密钥' : '免密钥服务可留空'}"></label>
+      <small>${demo ? '示例库不持久保存密钥。' : '密钥以明文保存在服务器的受限配置文件中，不随知识库备份。'}更改 API 根地址会移除原密钥。</small>
+      ${p?.credentialSource === 'environment' ? '<small>当前使用环境变量。填写后优先使用此处的密钥。</small>' : ''}
+      ${p?.requiresKey && p.credentialSource !== 'environment' ? `<label class="check"><input name="clear" type="checkbox">${p.hasKey ? '清除此模型的密钥' : '改为免密钥'}（仍可使用匹配的环境变量）</label>` : ''}
       <label class="check"><input name="remote" type="checkbox" ${p?.remote ? 'checked' : ''}>允许此 HTTPS 接口接收所选笔记资料</label>
       ${errorBox}<div class="foot">${ai('settings', '返回')}<button class="primary" type="submit">保存并使用</button></div></form>`
     )
@@ -142,9 +149,25 @@ export function advisor(refresh, go) {
       },
       { once: true }
     )
-    form.elements.base.oninput = () => {
-      form.elements.remote.checked = false
-      form.elements.key.value = ''
+    const { base, key, clear, remote } = form.elements
+    const placeholder = key.placeholder
+    if (clear) {
+      clear.onchange = () => {
+        key.value = ''
+        key.disabled = clear.checked
+        key.placeholder = clear.checked ? '保存后清除' : placeholder
+      }
+    }
+    base.oninput = () => {
+      remote.checked = false
+      key.value = ''
+      const changed = p && base.value.trim().replace(/\/+$/, '') !== p.base
+      if (clear) {
+        clear.checked = false
+        clear.disabled = changed
+        key.disabled = false
+      }
+      key.placeholder = changed ? '新地址如需密钥，请重新填写' : placeholder
     }
     form.onsubmit = (e) => {
       e.preventDefault()
@@ -284,7 +307,7 @@ export function advisor(refresh, go) {
     remove: (id) => {
       popup(
         '移除配置',
-        `<p>只移除这个模型配置并暂停计划，保留历史分析和笔记。</p>${errorBox}
+        `<p>移除此模型配置及其密钥，暂停导师定时分析。环境变量、历史分析和笔记会保留。</p>${errorBox}
         <div class="foot">${ai('settings', '返回')}${ai('delete', '确认移除', id, 'primary')}</div>`
       )
     },
@@ -309,6 +332,7 @@ export function advisor(refresh, go) {
     receive: (data, graph) => {
       if (data.mentor) {
         state = data.mentor
+        demo = data.demo
         token = data.mentorToken
       }
       model = graph

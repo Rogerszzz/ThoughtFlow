@@ -1,5 +1,59 @@
 import assert from 'node:assert/strict'
 
+export async function exerciseCredentials(page, url, base) {
+  const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  const row = (name) => page.locator('.profiles > div').filter({ hasText: name })
+  const profile = row('凭据测试')
+  const edit = () => profile.getByRole('button', { name: '编辑' }).click()
+  const key = page.locator('#model-form [name=key]')
+  const secret = 'fake-browser-profile'
+  await click('添加模型')
+  await page.locator('#model-form [name=name]').fill('凭据测试')
+  await page.locator('#model-form [name=base]').fill(base)
+  await page.locator('#model-form [name=model]').fill('first')
+  await key.fill(secret)
+  await click('保存并使用')
+  await profile.getByText('first · 密钥已保存').waitFor()
+  await page.reload()
+  await profile.getByText('first · 密钥已保存').waitFor()
+  assert.match(await row('本机演示').innerText(), /免密钥/)
+  const state = await page.request.post(url + 'v2/state', {
+    data: {},
+    headers: { Origin: new URL(url).origin, 'X-ThoughtFlow': 'local' },
+  })
+  assert.ok(state.ok())
+  assert.doesNotMatch(await state.text(), /fake-browser-/)
+  assert.ok(
+    await page.evaluate(() =>
+      [localStorage, sessionStorage].every((store) => !JSON.stringify(store).includes('fake-browser-'))
+    )
+  )
+  await edit()
+  assert.equal(await key.inputValue(), '')
+  await page.locator('#model-form [name=model]').fill('second')
+  await click('保存并使用')
+  await profile.getByText('second · 密钥已保存').waitFor()
+  await edit()
+  await key.fill('fake-browser-discard')
+  await page.locator('#model-form [name=clear]').check()
+  assert.equal(await key.inputValue(), '')
+  assert.ok(await key.isDisabled())
+  await click('保存并使用')
+  await profile.getByText('second · 使用环境变量').waitFor()
+  await edit()
+  await key.fill(secret)
+  await page.locator('#model-form [name=base]').fill(base + '/other')
+  assert.equal(await key.inputValue(), '')
+  await click('保存并使用')
+  await profile.getByText('second · 免密钥').waitFor()
+  await profile.getByRole('button', { name: '移除' }).click()
+  await click('确认移除')
+  await profile.waitFor({ state: 'detached' })
+  await row('本机演示').getByRole('button', { name: '使用', exact: true }).click()
+  await row('本机演示').getByText('当前使用').waitFor()
+  console.log('Passed: model key status, no disclosure, blank edit, explicit clear, fallback and removal')
+}
+
 export async function exerciseSettings(page, url) {
   const sel = (selector) => page.locator(selector)
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
