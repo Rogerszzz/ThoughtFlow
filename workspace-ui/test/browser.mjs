@@ -13,7 +13,7 @@ const python = process.env.PYTHON || 'python'
 const cmd = ['-m', 'thoughtflow', '--root', root, 'workspace']
 const env = { ...process.env, PYTHONUTF8: '1' }
 const folder = join(root, 'knowledge')
-let server, browser
+let server, browser, provider
 try {
   execFileSync(python, [...cmd, 'init'], { cwd, env })
   const a = join(folder, '四阶轨迹.md'),
@@ -181,11 +181,58 @@ try {
   await click('保存到文件')
   await wait('.paper h1:text-is("移动端")')
   assert.ok((await readFile(join(folder, '移动端.md'), 'utf8')).endsWith('移动端内容'))
+
+  provider = spawn(python, ['examples/demo_model.py', '--port', '0'], {
+    cwd,
+    env,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const [chunk] = await once(provider.stdout, 'data')
+  const base = chunk.toString().trim()
+  assert.ok(base.startsWith('http://127.0.0.1:'))
+  await p.setViewportSize({ width: 1330, height: 820 })
+  await click('AI 导师')
+  await click('配置模型')
+  await click('添加模型')
+  await inside('[name=name]').fill('本机演示')
+  await inside('[name=base]').fill(base)
+  await inside('[name=model]').fill('demo')
+  await click('保存并使用')
+  await click('立即分析')
+  await click('发送并分析')
+  await wait('.reports .advice')
+  assert.match(await inside('.reports .advice').innerText(), /演示建议/)
+  await click('设置')
+  await inside('#when').fill('19:35')
+  await click('确认启用')
+  await p.getByText('每天 19:35 · 北京时间').waitFor()
+  await click('设置')
+  await click('暂停计划')
+  await p.getByText('尚未启用').waitFor()
+  await click('分析历史')
+  await wait('#popup summary')
+  await click('关闭')
+  await click('首页')
+  await wait('.home .point')
+  assert.match(await inside('.topic').innerText(), /AI 导师/)
+  await click('查看方向')
+  await inside('#popup .refs button').first().click()
+  await wait('.paper .prose')
+  await click('问这篇笔记')
+  await inside('#ask-text').fill('从原文解释这个主题')
+  await click('发送问题')
+  await wait('#conversation .source-note')
+  await inside('#ask-text').fill('请举个例子')
+  await click('发送问题')
+  await p.getByText(/已带入 1 轮对话/).waitFor()
+  await click('关闭')
+  assert.equal(await disk(), external + '\r\n保留网页草稿')
   assert.deepEqual(errors, [])
   console.log(
-    'Passed: interactive graph, real Vditor edits, CRLF/BOM, backlinks, rename, conflict, new files, search, mobile, local assets'
+    'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'
   )
 } finally {
+  if (provider && provider.exitCode === null) provider.kill()
   await browser?.close()
   if (server && server.exitCode === null) {
     const stopped = once(server, 'exit')

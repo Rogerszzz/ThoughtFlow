@@ -1,4 +1,4 @@
-"""Opt-in local Markdown workspace. Keep optional imports off the 0.1 CLI path."""
+"""Local Markdown, graph, examples and the optional web interface."""
 import math
 from pathlib import Path
 import time
@@ -7,9 +7,11 @@ from ..store import Error, check, dumps
 
 
 def add_commands(sub):
-    parser = sub.add_parser("workspace", help="0.2 实验功能，使用独立 Markdown 工作目录")
+    parser = sub.add_parser("workspace", help="管理本机 Markdown 知识库")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("init", help="在新的测试目录创建知识库")
+    actions.add_parser("demo", help="在新工作区创建可编辑的示例笔记")
+    actions.add_parser("check", help="校验历史版本并重建检索索引")
     web = actions.add_parser("serve", help="启动知识首页、Markdown 编辑器和目录监听")
     web.add_argument("--port", type=int, default=17839)
     web.add_argument("--no-browser", action="store_true")
@@ -39,6 +41,10 @@ def run(opts):
         initialize(root)
         _emit({"knowledge": str(root / "knowledge")})
         return
+    if opts.action == "demo":
+        from .examples import create_demo
+        _emit(create_demo(root))
+        return
     ws = Workspace(root)
     if opts.action == "graph":
         _emit(ws.graph())
@@ -47,7 +53,9 @@ def run(opts):
     else:
         from ..server import owner
         with owner(ws.store):
-            if opts.action == "serve":
+            if opts.action == "check":
+                _emit(ws.store.verify())
+            elif opts.action == "serve":
                 from .web import serve
                 serve(ws, opts.port, not opts.no_browser)
             elif opts.action == "scan":

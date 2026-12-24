@@ -1,39 +1,17 @@
-"""Single-user loopback workspace. Restrict access at the network boundary."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
+"""Shared loopback HTTP request checks and the cross-process writer lock."""
+from http.server import BaseHTTPRequestHandler
 import contextlib
-import os
-import mimetypes
-from pathlib import Path
-import threading
-import urllib.parse
-import webbrowser
+import json
 import logging
+import os
 
-from .app import Application, ROOT
-from .assistant import start_worker
-from .store import Error,check,dumps
+from .store import Error, check, dumps
 
-WEB=ROOT/'web'
-MIME={'.js':'text/javascript; charset=utf-8','.html':'text/html; charset=utf-8',
-      '.css':'text/css; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml'}
-CSP=("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
-     "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; connect-src 'self'; "
-     "worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; "
-     "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-
-
-WEB_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-             'Content-Security-Policy':CSP,'Cache-Control':'no-store'}
-MAX_BODY=25*1024*1024
-
-
-def web_get(url):
-    if url=='/health':
-        return dumps({'service':'ThoughtFlow'}).encode(),'application/json'
-    path=(WEB/(urllib.parse.unquote(url).lstrip('/') or 'index.html')).resolve()
-    check(WEB in path.parents and path.is_file(),'页面不存在',404)
-    return path.read_bytes(),MIME.get(path.suffix,mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+MIME = {'.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
+        '.html':'text/html; charset=utf-8', '.woff2':'font/woff2'}
+WEB_HEADERS = {'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+               'Cache-Control':'no-store'}
+MAX_BODY = 25 * 1024 * 1024
 
 
 def check_post(path,headers,origins):
@@ -79,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500,{'error':'本机操作失败，请检查磁盘空间与服务窗口'})
 
     def get_route(self):
-        return self.reply(200,*web_get(urllib.parse.urlsplit(self.path).path))
+        raise Error('页面不存在', 404)
 
     def post_route(self):
         n=check_post(self.path,self.headers,('http://'+self.server.host,))
@@ -94,16 +72,9 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_call(self.post_route)
 
 
-def make_server(store,port):
-    httpd=ThreadingHTTPServer(('127.0.0.1',port),Handler)
-    httpd.host='127.0.0.1:'+str(httpd.server_port)
-    httpd.app=Application(store)
-    return httpd
-
-
 @contextlib.contextmanager
 def owner(store):
-    # Allow independent CLI/MCP writers, but only one scheduler per data root.
+    # The index, web listener and advisor share a single writer.
     with (store.runtime/'scheduler.lock').open('a+b') as f:
         if not f.tell():
             f.write(b'0')
@@ -119,38 +90,3 @@ def owner(store):
         except OSError as ex:
             raise Error('此数据目录已有工作台在运行或无法获取锁') from ex
         yield
-
-
-def serve(store,port,launch):
-    stop=threading.Event()
-    origin=os.getenv('THOUGHTFLOW_PUBLIC_ORIGIN')
-    start=make_server
-    if origin:
-        try:
-            from .remote import remote_server
-        except ImportError as err:
-            raise Error('远程 MCP 需要安装 requirements-optional.txt 或以 --with-optional 部署') from err
-        start=lambda store,port: remote_server(store,port,origin)
-    with owner(store), start(store,port) as srv:
-        worker=start_worker(store,stop)
-        def archive():
-            while not stop.wait(4):
-                try:
-                    srv.app.expire()
-                except Exception:
-                    logging.exception('讨论归档异常')
-        threading.Thread(target=archive,daemon=True).start()
-        url=f'http://{srv.host}/'
-        print('ThoughtFlow · 监听本机回环地址\n数据目录',store.root,flush=True)
-        print('网页不验证访问者身份，能连接到工作台的人都可以读写知识库。',flush=True)
-        print(url,flush=True)
-        if launch:
-            webbrowser.open(url)
-        try:
-            srv.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            stop.set()
-            worker.join(1.5)
-

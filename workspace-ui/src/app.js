@@ -1,4 +1,5 @@
 import './app.css'
+import { advisor } from './mentor.js'
 import { $, api, btn, esc, icon, popup, toast } from './ui.js'
 import { indexGraph, topics, leaf } from './model.js'
 import { mapPanel, attachMap } from './graph.js'
@@ -15,10 +16,12 @@ let revision = 0,
   detach = () => {},
   error = '',
   running
+const mentor = advisor(() => sync(false, true))
 const nav = [
   ['home', 'House', '首页'],
   ['library', 'NotebookText', '全部笔记'],
   ['graph', 'Network', '知识图谱'],
+  ['mentor', 'Sparkles', 'AI 导师'],
   ['issues', 'Unlink', '链接检查'],
 ]
 const page = () => location.hash.slice(1).split('/')[0] || 'home'
@@ -87,23 +90,28 @@ function row(n, sub = n.dir || '根目录') {
     <span class="file" style="--tone:${n.color}">${icon('FileText')}</span>
     <span><b>${esc(n.title)}</b><small>${esc(sub)}</small></span>${icon('ChevronRight')}</button>`
 }
+function recommendations() {
+  const picked = mentor.directions()
+  return picked.length ? picked : topics(model, recent)
+}
 function direction() {
-  const picks = topics(model, recent)
+  const picks = recommendations()
   const item = picks[theme % picks.length]
   return `<section class="topic"><header><h2>${icon('Compass')}研究方向</h2>
     ${picks.length > 1 ? btn('next', 'RotateCw', '换一条', '换一条') : ''}</header>
     ${
       item
         ? `<button class="suggestion" data-action="topic"><strong>${esc(item.node.title)}</strong>
-      <span>${esc(item.hint)}</span></button><div class="based"><small>依据笔记关联</small>
+      <span>${esc(item.hint)}</span></button><div class="based"><small>${item.ai ? 'AI 导师 · ' + esc(item.ai.kind) : '依据笔记关联'}</small>
       ${btn('topic', 'ArrowUpRight', '查看方向', '查看方向')}</div>`
         : '<strong>从感兴趣的主题开始</strong><p>添加笔记后，这里会根据真实关联推荐可以继续学习的内容。</p>'
     }</section>`
 }
 function showTopic() {
-  const picks = topics(model, recent),
+  const picks = recommendations(),
     item = picks[theme % picks.length]
   if (!item) return
+  if (item.ai) return mentor.detail(item.ai)
   popup(
     '研究方向',
     `<h2>${esc(item.node.title)}</h2><p>${esc(item.hint)}</p>
@@ -175,7 +183,7 @@ function article(n, doc) {
   const related = (title, list) => `<div class="links"><h3>${title}<small>${list.length}</small></h3>
     ${list.map((r) => row(r)).join('') || '<p class="muted">暂无链接</p>'}</div>`
   return `<div class="document"><section class="paper panel">
-    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</header>
+    <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}<div class="note-actions">${btn('ask', 'Sparkles', '问这篇笔记', '问 AI')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
     <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 版本 ${doc.rev}</div>
     <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, n) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
     <aside class="stack">${mapPanel(model, n)}
@@ -207,6 +215,7 @@ async function render(keepScroll = false) {
       html = `<section class="panel empty"><p>${esc(e.message)}</p>${btn('refresh', 'RefreshCw', '刷新目录', '刷新目录')}${btn('home', 'House', '返回首页', '返回首页')}</section>`
     }
   } else if (name === 'graph') html = mapPanel(model, null, true)
+  else if (name === 'mentor') html = mentor.page()
   else if (['library', 'issues', 'folder'].includes(name)) html = library()
   else html = home()
   rail()
@@ -238,14 +247,16 @@ async function sync(force = false, afterSave = false) {
   }
   running = (async () => {
     try {
-      const data = await api(force ? 'refresh' : 'state', { token })
-      const changed = data.graph || data.error !== error || recent.join() !== data.recent.join()
+      const data = await api(force ? 'refresh' : 'state', { token, mentorToken: mentor.stamp() })
+      const changed =
+        data.mentor || data.graph || data.error !== error || recent.join() !== data.recent.join()
       recent = data.recent
       notice(data.error)
       if (data.graph) {
         model = indexGraph(data.graph)
         token = data.token
       }
+      mentor.receive(data, model)
       if ($('editor').open) {
         if (!afterSave) notifyEdit(model)
         return
@@ -361,6 +372,8 @@ const actions = {
   home: () => go('home'),
   library: () => go('library'),
   issues: () => go('issues'),
+  mentor: () => go('mentor'),
+  ask: () => current && mentor.chat(current),
   graph: () => go('graph'),
   back: () => (history.state?.inside ? history.back() : go('home')),
   next: () => {
@@ -382,6 +395,9 @@ const actions = {
     ),
   close: () => $('popup').close(),
 }
+document.addEventListener('mousedown', (e) => {
+  if (e.target.closest('[data-action="ask"]')) e.preventDefault()
+})
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button,[data-note],[data-dir]')
   if (!el) return

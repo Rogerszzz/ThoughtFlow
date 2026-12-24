@@ -12,6 +12,7 @@ import webbrowser
 from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
 from . import files
+from .mentor import Mentor
 
 DIST = Path(__file__).resolve().parents[2] / "workspace-ui" / "dist"
 
@@ -34,6 +35,7 @@ class WorkspaceApp:
         self.token = uid("ui")
         self.synced = None
         self.data = {"nodes": [], "edges": [], "issues": []}
+        self.mentor = Mentor(self)
 
     def _publish(self):
         report = self.ws.graph()
@@ -84,6 +86,8 @@ class WorkspaceApp:
 
     def call(self, name, payload):
         check(isinstance(payload, dict), "请求格式无效", 422)
+        if name.startswith("ai/"):
+            return self.mentor.call(name, payload)
         with self.lock:
             if name == "refresh":
                 self.refresh()
@@ -91,6 +95,9 @@ class WorkspaceApp:
                 state = dict(token=self.token, recent=self.recent, error=self.last_error)
                 if payload.get("token") != self.token:
                     state["graph"] = self.data
+                if payload.get("mentorToken") != self.mentor.token:
+                    state["mentor"] = self.mentor.public()
+                    state["mentorToken"] = self.mentor.token
                 return state
             check(self.synced is not None, self.last_error or "请等待目录扫描", 409)
             if name == "search":
@@ -143,6 +150,10 @@ class WorkspaceServer(ThreadingHTTPServer):
 
     def service_actions(self):
         self.app.poll()
+        try:
+            self.app.mentor.tick()
+        except (Error, OSError, ValueError):
+            logging.warning("导师计划无法执行，请检查运行目录")
 
 
 def make_server(workspace, port, dist=DIST):

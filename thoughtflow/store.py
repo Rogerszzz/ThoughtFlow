@@ -150,28 +150,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS idx.fts USING fts5(id UNINDEXED,title,content
 """
 RUNTIME = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS jobs(
- id TEXT PRIMARY KEY,target TEXT,rev INTEGER,reason TEXT,due REAL,status TEXT,
- epoch INTEGER,tries INTEGER DEFAULT 0,detail TEXT DEFAULT '',updated TEXT);
-CREATE INDEX IF NOT EXISTS job_due ON jobs(status,due);
-CREATE TABLE IF NOT EXISTS clients(
- id TEXT PRIMARY KEY,name TEXT,secret TEXT,mode TEXT,readable INTEGER,enabled INTEGER);
-CREATE TABLE IF NOT EXISTS remote_clients(
- client TEXT PRIMARY KEY,resource TEXT NOT NULL,pair_hash TEXT UNIQUE,pair_until INTEGER);
-CREATE TABLE IF NOT EXISTS oauth_apps(
- id TEXT PRIMARY KEY,resource TEXT NOT NULL,metadata TEXT NOT NULL,issued INTEGER);
-CREATE TABLE IF NOT EXISTS oauth_sessions(
- client TEXT PRIMARY KEY,app TEXT NOT NULL,access_hash TEXT UNIQUE,access_until INTEGER,
- refresh_hash TEXT UNIQUE,refresh_until INTEGER);
-CREATE TABLE IF NOT EXISTS grants(client TEXT, target TEXT, rev INTEGER, PRIMARY KEY(client,target));
-CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,client TEXT,expires REAL);
-CREATE TABLE IF NOT EXISTS receipts(
- id TEXT PRIMARY KEY, client TEXT, stamp TEXT, hash TEXT, status TEXT, target TEXT, payload TEXT,
- UNIQUE(client,stamp));
-CREATE TABLE IF NOT EXISTS paths(id TEXT PRIMARY KEY, file TEXT UNIQUE);
 """
-DEFAULTS = dict(level=3, model='deepseek4.1-flash', auto_model=False, epoch=1,
-                chat_archive=False, debounce=180)
 
 
 def connect(root):
@@ -258,10 +237,6 @@ class Tx:
 
     def all(self, sql, args=()):
         return self.db.execute(sql, args).fetchall()
-
-    def config(self):
-        r = self.one("SELECT value FROM settings WHERE key='config'")
-        return {**DEFAULTS, **(json.loads(r[0]) if r else {})}
 
     def current(self, oid):
         if oid in self.changes:

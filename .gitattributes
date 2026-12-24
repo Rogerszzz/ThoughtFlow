@@ -1,10 +1,3 @@
 * text=auto eol=lf
-*.bat text eol=crlf
 *.cmd text eol=crlf
-*.whl binary
-*.wasm binary
-*.zip binary
-*.woff2 binary
-*.woff binary
-*.ttf binary
-docs/baseline/** -text
+legacy/0.1.4/** -text

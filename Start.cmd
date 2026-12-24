@@ -1,16 +1,13 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-set "PYTHONUTF8=1"
-if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -m thoughtflow serve
+pushd "%~dp0" || exit /b 1
+where py >nul 2>&1
+if errorlevel 1 (
+  python scripts\start.py %*
 ) else (
-  where.exe py >nul 2>nul
-  if errorlevel 1 (
-    python -m thoughtflow serve
-  ) else (
-    py -3 -m thoughtflow serve
-  )
+  py -3 scripts\start.py %*
 )
-if errorlevel 1 pause
-endlocal
+set "rc=%errorlevel%"
+popd
+if not "%rc%"=="0" pause
+exit /b %rc%

@@ -1,0 +1,109 @@
+"""Check the active distribution, documentation and example on disposable data."""
+import argparse
+import ast
+import csv
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs"
+UI = ROOT / "workspace-ui"
+sys.path.insert(0, str(ROOT))
+
+from thoughtflow import VERSION
+from thoughtflow.workspace.examples import create_demo, EXAMPLES
+from thoughtflow.workspace.sync import Workspace
+
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(f"校验失败 · {message}")
+
+
+def check_distribution(manifest):
+    versions = [manifest["version"], json.loads(read(UI / "package.json"))["version"],
+                json.loads(read(UI / "package-lock.json"))["version"]]
+    require(all(value == VERSION for value in versions), f"版本不一致 {versions}")
+    require(VERSION in read(ROOT / "README.md"), "README 版本")
+    for name in manifest["entrypoints"] + manifest["dependencies"]:
+        require((ROOT / name).is_file(), name)
+    for name in ["Start.cmd", "Example.cmd", "start.sh", "example.sh"]:
+        body = read(ROOT / name).replace("\\", "/")
+        require("scripts/start.py" in body and ("--example" in body) == name.lower().startswith("example"),
+                f"启动器 {name}")
+    require((ROOT / manifest["archive"] / "README.md").is_file(), "历史快照")
+    require(manifest["archiveCommit"] in read(ROOT / "legacy/README.md"), "历史版本说明")
+
+
+def check_docs(manifest):
+    docs = [ROOT / "README.md", ROOT / "DECISIONS.md", ROOT / "examples/README.md",
+            ROOT / "legacy/README.md", *sorted(DOCS.rglob("*.md"))]
+    for page in docs:
+        source = re.sub(r"```.*?```", "", read(page), flags=re.S)
+        source = re.sub(r"`[^`\n]*`", "", source)
+        for link in re.findall(r"\]\(([^)\n]+)\)", source):
+            url = urlsplit(link)
+            if not url.scheme and not url.netloc and url.path:
+                target = (page.parent / unquote(url.path)).resolve()
+                require(target.is_relative_to(ROOT) and target.exists(), f"{page.name} → {link}")
+
+    tests = {node.name for path in (ROOT / "tests").rglob("test_*.py")
+             for node in ast.walk(ast.parse(read(path))) if isinstance(node, ast.FunctionDef)}
+    rows = list(csv.DictReader(read(DOCS / "TRACE.csv").splitlines()))
+    require(rows, "空验收矩阵")
+    for row in rows:
+        require((DOCS / row["document"]).is_file() and row["test"] in tests, row["area"])
+    documented = re.findall(r"^\| `(\w+)[^`]*` \|", read(DOCS / "WORKSPACE.md"), re.M)
+    require(sorted(documented) == sorted(manifest["cli"]), "命令索引与发行清单不一致")
+    print(f"{len(docs)} 份文档 · {len(rows)} 项验收映射 · {len(documented)} 条命令", flush=True)
+
+
+def check_example(manifest):
+    require(EXAMPLES == ROOT / manifest["templates"], "模板位置")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "示例 库"
+        for verb in manifest["cli"]:
+            subprocess.run([sys.executable, "-m", "thoughtflow", "--root", str(root),
+                            "workspace", verb, "--help"], check=True, cwd=ROOT,
+                           stdout=subprocess.DEVNULL, timeout=20)
+        create_demo(root)
+        graph = Workspace(root).graph()
+        pairs = {frozenset((e["source"], e["target"])) for e in graph["edges"]}
+        actual = dict(notes=len(graph["nodes"]), directed=len(graph["edges"]),
+                      pairs=len(pairs), issues=len(graph["issues"]))
+        require(actual == manifest["expected"], f"示例图谱 {actual}")
+        print(f"示例图谱通过 · {actual}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="验证 ThoughtFlow 0.2 本地工程")
+    parser.add_argument("--browser", action="store_true", help="额外运行 Chromium 端到端测试")
+    args = parser.parse_args()
+    manifest = json.loads(read(DOCS / "SOURCES.json"))
+    check_distribution(manifest)
+    check_docs(manifest)
+    check_example(manifest)
+    npm = shutil.which("npm")
+    require(npm, "需要 npm，请先准备运行环境")
+    subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT, check=True)
+    subprocess.run([npm, "run", "build"], cwd=UI, check=True)
+    subprocess.run([npm, "test"], cwd=UI, check=True)
+    if args.browser:
+        subprocess.run([npm, "run", "test:browser"], cwd=UI, check=True,
+                       env={**os.environ, "PYTHON": sys.executable})
+    print(f"ThoughtFlow {VERSION} 校验通过")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,2 +1,2 @@
-"""ThoughtFlow, single-user local research workspace."""
-VERSION = '0.1.4'
+"""ThoughtFlow · file-backed personal knowledge workspace."""
+VERSION = "0.2.0-dev"

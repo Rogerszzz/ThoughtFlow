@@ -13,8 +13,12 @@ __pycache__/
 *.key
 *.token
 *.zip
-!web/kernel/python_stdlib.zip
+!legacy/0.1.4/web/kernel/python_stdlib.zip
 .DS_Store
 
 /workspace-ui/node_modules/
 /workspace-ui/dist/
+
+/knowledge/
+/.thoughtflow-workspace.json
+/.venv-02/

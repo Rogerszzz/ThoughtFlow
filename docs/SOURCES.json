@@ -1,50 +1,36 @@
-[
-  {
-    "id": "S01",
-    "file": "docs/baseline/01-产品需求规格说明书.md",
-    "sha256": "981b486c1f8923626c473380b552e95c05b433e155a8776ec1fcf922e8bd2915",
-    "date": "2026-12-21"
+{
+  "version": "0.2.0-dev",
+  "entrypoints": [
+    "Start.cmd",
+    "Example.cmd",
+    "start.sh",
+    "example.sh",
+    "scripts/start.py",
+    "scripts/copy_workspace.py",
+    "scripts/verify.py",
+    "examples/demo_model.py"
+  ],
+  "cli": [
+    "init",
+    "demo",
+    "check",
+    "serve",
+    "scan",
+    "watch",
+    "graph",
+    "search"
+  ],
+  "templates": "examples/knowledge",
+  "expected": {
+    "notes": 19,
+    "directed": 29,
+    "pairs": 27,
+    "issues": 0
   },
-  {
-    "id": "S02",
-    "file": "docs/baseline/02-总体架构设计说明书.md",
-    "sha256": "c0dd6f6b51bb792096fb22610a4f98235b2328f567ce55d35fd3318cdbc1962f",
-    "date": "2026-12-21"
-  },
-  {
-    "id": "S03",
-    "file": "docs/baseline/03-个人知识资产存储规范.md",
-    "sha256": "544486d764fd63f38cb9f399eff91179e5f3023fb929c7345ed42fe835bf57a8",
-    "date": "2026-12-21"
-  },
-  {
-    "id": "S04",
-    "file": "docs/baseline/04-用户体验与交互设计说明书.md",
-    "sha256": "231b1e5ec2918fda7cf67eb073b8930f331820d7cfb1e25208adb1975a28362c",
-    "date": "2026-12-21"
-  },
-  {
-    "id": "S05",
-    "file": "docs/baseline/05-版本演进与实施计划.md",
-    "sha256": "1ebc27e382dbe1512df68c290a96538982750bfb21e3e07bd07b94ba389a5d9a",
-    "date": "2026-12-21"
-  },
-  {
-    "id": "S06",
-    "file": "docs/baseline/06-AI主动学习与知识管理设计.md",
-    "sha256": "6552a856cf39613839e3e584dff43720755abbb0e1642b055302de7b9f33c1da",
-    "date": "2026-12-21"
-  },
-  {
-    "id": "S07",
-    "file": "docs/baseline/知屿-第1至2轮联合评审纪要.md",
-    "sha256": "2470ff48720df90498057e3b3126a53f8701775ab11683a071c4e01d507949bf",
-    "date": "2026-12-20"
-  },
-  {
-    "id": "S08",
-    "file": "docs/baseline/验收追踪矩阵.csv",
-    "sha256": "a10bbb8b3f10841681cdbb3ff441a584e10e3c25ea5fd8511a0f12ba3d919f6b",
-    "date": "2026-12-21"
-  }
-]
+  "dependencies": [
+    "requirements-workspace.txt",
+    "workspace-ui/package-lock.json"
+  ],
+  "archive": "legacy/0.1.4",
+  "archiveCommit": "acee302a5ab929892bcbb402b5a666034b0f2d23"
+}

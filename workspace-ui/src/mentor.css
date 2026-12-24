@@ -1,0 +1,246 @@
+.note-actions,
+.advisor .intro,
+.profiles footer,
+.refs {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.note-actions .plain {
+  color: var(--brand);
+}
+.advisor {
+  margin: 0 auto;
+  max-width: 1250px;
+}
+.advisor .intro {
+  justify-content: space-between;
+  padding: 3px 0 25px;
+}
+.advisor .intro h1 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.advisor p,
+#popup .advice p {
+  font-size: 14px;
+  color: #5a6d69;
+  margin: 7px 0;
+  line-height: 1.8;
+}
+.advisor h1 svg,
+.advisor h2 svg {
+  color: var(--brand);
+}
+.advisor .intro .primary {
+  padding: 11px 18px;
+}
+.mentor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(255px, 29%);
+  gap: var(--gap);
+  align-items: start;
+}
+.mentor-grid .panel {
+  padding: 22px 25px;
+}
+.mentor-grid header {
+  margin-bottom: 17px;
+}
+.settings strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.mentor-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  max-width: 395px;
+  margin: 60px auto;
+}
+.mentor-empty > svg {
+  width: 78px;
+  height: 78px;
+  color: var(--brand);
+  background: #e7f3ef;
+  padding: 16px;
+  border-radius: 20px;
+}
+.mentor-empty h3 {
+  margin-top: 20px;
+  font-size: 18px;
+}
+.kind {
+  display: inline-block;
+  background: var(--pale);
+  color: var(--brand);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.advice {
+  padding: 22px 0 8px;
+  overflow-wrap: anywhere;
+}
+.advice + .advice {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+.advice h3,
+#popup .advice h3 {
+  font-size: 20px;
+  margin: 10px 0 4px;
+}
+.advice h4 {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 15px 0 0;
+}
+.refs {
+  flex-wrap: wrap;
+  margin-top: 15px;
+}
+.refs button {
+  gap: 6px;
+  color: var(--brand);
+  background: #f2f8f5;
+  padding: 7px 10px;
+  white-space: normal;
+  text-align: left;
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.refs button svg {
+  width: 15px;
+  height: 15px;
+}
+.endpoint,
+.advisor .endpoint,
+#popup p.endpoint {
+  overflow-wrap: anywhere;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  color: #426858;
+  background: #f0f6f4;
+  padding: 9px 11px;
+  border-radius: 6px;
+}
+.advisor .form-error,
+#popup p.form-error {
+  color: #a2482e;
+}
+.profiles > div {
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.profiles small {
+  display: block;
+  margin: 6px 0;
+}
+.profiles footer {
+  justify-content: flex-end;
+}
+.profiles footer span {
+  margin-right: auto;
+}
+#popup details {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  padding: 12px 15px;
+  border-radius: 10px;
+}
+#popup summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+#popup details > summary + * {
+  margin-top: 15px;
+  display: block;
+}
+#popup .question {
+  white-space: pre-line;
+  background: #eaf5f1;
+  border-radius: 10px;
+  color: #155441;
+  margin: 16px 0 10px auto;
+  padding: 13px 17px;
+  max-width: 90%;
+  width: fit-content;
+}
+#popup .source-note {
+  font-size: 12px;
+  color: var(--brand);
+  margin-bottom: 16px;
+}
+#popup #conversation .prose {
+  font-size: 15px;
+}
+#popup #model-form .check {
+  margin: 14px 0 0;
+}
+#popup #ask-form textarea {
+  resize: vertical;
+}
+#popup #waiting {
+  font-size: 13px;
+  color: var(--muted);
+}
+.topic .suggestion strong,
+.topic .suggestion span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.topic .suggestion strong {
+  -webkit-line-clamp: 2;
+}
+@media (max-width: 820px) {
+  .mentor-grid {
+    grid-template-columns: 100%;
+  }
+  .mentor-grid .stack {
+    order: -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mentor-grid .panel {
+    padding: 17px;
+  }
+}
+@media (max-width: 540px) {
+  .mentor-grid .stack {
+    grid-template-columns: 100%;
+  }
+  .advisor .intro {
+    padding: 12px 6px 17px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .mentor-empty {
+    margin: 20px auto;
+  }
+  .paper header {
+    gap: 3px;
+  }
+  .note-actions {
+    gap: 1px;
+  }
+  .paper header button.plain {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .note-actions button.primary {
+    font-size: 12px;
+  }
+  .advisor h1 {
+    font-size: 22px;
+  }
+}
