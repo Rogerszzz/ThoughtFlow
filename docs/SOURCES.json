@@ -30,7 +30,5 @@
   "dependencies": [
     "requirements-workspace.txt",
     "workspace-ui/package-lock.json"
-  ],
-  "archive": "legacy/0.1.4",
-  "archiveCommit": "acee302a5ab929892bcbb402b5a666034b0f2d23"
+  ]
 }

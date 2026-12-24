@@ -38,6 +38,6 @@ python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
 | 模型、来源、调度、失败处理 | [AI 导师](docs/MENTOR.md) |
 | 查看文件格式、备份、恢复与升级 | [存储约定](docs/STORAGE.md) · [升级和恢复](docs/UPGRADE.md) |
 | 理解代码、接口、测试和范围 | [架构决定](DECISIONS.md) · [验收](docs/VERIFICATION.md) · [路线图](docs/ROADMAP.md) |
-| 找回旧版 MCP、Notebook、Ubuntu 运维资料 | [兼容边界](docs/MCP.md) · [0.1.4 归档](legacy/README.md) |
+| 了解外部 AI 的接入范围 | [MCP 兼容边界](docs/MCP.md) |
 
 当前版本不提供公网访问、站内执行 Notebook、外部 MCP 写入或 0.1 整库自动迁移。测试环境与实机限制见验收说明。

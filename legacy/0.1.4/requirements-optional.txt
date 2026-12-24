@@ -1,3 +1,0 @@
-# Optional extensions only. Core and browser Python need no pip install.
-mcp==1.29.0
-pypdf==6.21.4

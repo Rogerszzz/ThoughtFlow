@@ -1,9 +1,0 @@
-id: co_000000000002
-kind: concept
-rev: 1
-title: 链式法则
-owner: ai
-updated_at: '2026-11-19T10:00:00+08:00'
-aliases: []
-definition: 复合函数求导时要计入中间变量本身的变化率。
-coverage: discussed

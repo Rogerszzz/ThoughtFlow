@@ -42,13 +42,11 @@ def check_distribution(manifest):
         body = read(ROOT / name).replace("\\", "/")
         require("scripts/start.py" in body and ("--example" in body) == name.lower().startswith("example"),
                 f"启动器 {name}")
-    require((ROOT / manifest["archive"] / "README.md").is_file(), "历史快照")
-    require(manifest["archiveCommit"] in read(ROOT / "legacy/README.md"), "历史版本说明")
 
 
 def check_docs(manifest):
     docs = [ROOT / "README.md", ROOT / "DECISIONS.md", ROOT / "examples/README.md",
-            ROOT / "legacy/README.md", *sorted(DOCS.rglob("*.md"))]
+            *sorted(DOCS.rglob("*.md"))]
     for page in docs:
         source = re.sub(r"```.*?```", "", read(page), flags=re.S)
         source = re.sub(r"`[^`\n]*`", "", source)

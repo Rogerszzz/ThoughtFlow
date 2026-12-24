@@ -1,5 +1,0 @@
-Pyodide 0.27.7, © Pyodide contributors. MPL 2.0 (LICENSE.txt).
-Unmodified runtime files from the pyodide npm package. Source for the covered files is available at
-https://github.com/pyodide/pyodide/tree/0.27.7
-CPython: https://github.com/python/cpython/tree/v3.12.7
-Unmodified binary wheels from the Pyodide v0.27.7 distribution. Package metadata and license notices are retained in the corresponding wheels.

@@ -1,9 +1,0 @@
-id: gp_000000000001
-kind: gap
-rev: 1
-title: 保持非零初速
-owner: ai
-updated_at: '2026-11-19T10:00:00+08:00'
-state: open
-origin: user
-prompt: 若物理初速度必须保持不变，归一化曲线的起点斜率该如何改变？

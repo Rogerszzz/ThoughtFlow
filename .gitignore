@@ -13,7 +13,6 @@ __pycache__/
 *.key
 *.token
 *.zip
-!legacy/0.1.4/web/kernel/python_stdlib.zip
 .DS_Store
 
 /workspace-ui/node_modules/
