@@ -1,4 +1,4 @@
-"""Reversible browser-only removal. One confirmation and one rename per selected tree."""
+"""Browser-only trash. Moving and permanently deleting require separate confirmations."""
 import json
 import logging
 import os
@@ -14,14 +14,15 @@ from .sync import validate
 BIN = ".thoughtflow-trash"
 IDENT = re.compile(r"tr_[0-9a-f]{32}")
 CHANGED = "删除范围或文件已变化，请先同步目录，重新确认"
+BIN_CHANGED = "回收站内容已变化，请重新打开回收站并确认范围"
 
 
 def _ordinary(path, directory):
     info = path.lstat()
     check(not files._redirected(info) and path.resolve(strict=True) == path and
-          (stat.S_ISDIR(info.st_mode) if directory else
+          (stat.S_ISDIR(info.st_mode) and not path.is_mount() if directory else
            stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
-          "不能移动链接、特殊文件或重定向目录", 409)
+          "无法操作链接、特殊文件、挂载点或重定向目录", 409)
     return info
 
 
@@ -124,6 +125,8 @@ class Trash:
         slot = self.root / key
         _ordinary(self.root, True)
         _ordinary(slot, True)
+        check({p.name for p in slot.iterdir()} == {"data", "entry.json"},
+              "回收站记录不完整或包含未知文件，请检查目录", 409)
         meta = slot / "entry.json"
         _ordinary(meta, False)
         record = json.loads(meta.read_bytes())
@@ -138,15 +141,19 @@ class Trash:
 
     def _list(self):
         items = []
+        skipped = 0
         if os.path.lexists(self.root):
             _ordinary(self.root, True)
             for slot in self.root.iterdir():
-                if IDENT.fullmatch(slot.name):
-                    try:
-                        items.append(self._read(slot.name))
-                    except (Error, OSError, ValueError):
-                        logging.warning("跳过不完整的回收站记录 %s", slot.name)
-        return dict(items=sorted(items, key=lambda x: x["deleted"], reverse=True))
+                if not IDENT.fullmatch(slot.name):
+                    skipped += 1
+                    continue
+                try:
+                    items.append(self._read(slot.name))
+                except (Error, OSError, ValueError):
+                    skipped += 1
+                    logging.warning("跳过不完整的回收站记录 %s", slot.name)
+        return dict(items=sorted(items, key=lambda x: x["deleted"], reverse=True), skipped=skipped)
 
     def _relocate(self, src, dst, record, restoring):
         """Prepare and validate the new catalog before making it visible to readers."""
@@ -177,10 +184,22 @@ class Trash:
             except OSError:
                 logging.warning("最近阅读列表未能保存")
 
-    def _move(self, ticket):
+    def _issue(self, action, target, signature):
+        ticket = uid("confirm")
+        if len(self.tickets) >= 64:
+            self.tickets.pop(next(iter(self.tickets)))
+        self.tickets[ticket] = time.monotonic(), action, target, signature
+        return ticket
+
+    def _confirm(self, action, ticket):
         check(isinstance(ticket, str) and ticket in self.tickets, "请重新预览删除范围", 409)
-        created, payload, signature = self.tickets.pop(ticket)
+        created, expected, target, signature = self.tickets.pop(ticket)
+        check(action == expected, "确认操作不匹配，请重新预览", 409)
         check(time.monotonic() - created <= 600, "确认已过期，请重新预览", 409)
+        return target, signature
+
+    def _move(self, ticket):
+        payload, signature = self._confirm("move", ticket)
         info, actual, target, ids = self._preview(payload)
         check(signature == actual, CHANGED, 409)
         self.root.mkdir(mode=0o700, exist_ok=True)
@@ -217,6 +236,79 @@ class Trash:
         self._cleanup(slot)
         return record
 
+    def _purge_plan(self, scope):
+        # A filtered/paginated list is never authoritative for "empty trash".
+        clear = set(scope) == {"all"} and scope["all"] is True
+        key = scope.get("id")
+        check(clear or (set(scope) == {"id"} and isinstance(key, str) and IDENT.fullmatch(key)),
+              "请明确选择一条回收站记录或清空全部")
+        if os.path.lexists(self.root):
+            _ordinary(self.root, True)
+        if clear:
+            keys = sorted(p.name for p in self.root.iterdir()) if self.root.exists() else []
+            check(keys, "回收站已空", 409)
+            check(all(IDENT.fullmatch(k) for k in keys), "回收站包含未知条目，请检查目录", 409)
+        else:
+            check(os.path.lexists(self.root / key), "回收站记录不存在", 404)
+            keys = [key]
+
+        plan, examples = {}, []
+        notes = folders = other = 0
+        for key in keys:
+            record = self._read(key)
+            slot = self.root / key
+            folder = record["kind"] == "folder"
+            stamps = _tree(slot / "data", folder)
+            count = sum(stat.S_ISDIR(s[5]) for s in stamps.values())
+            documents = sum(stat.S_ISREG(s[5]) and _indexed_path(rel)
+                            for rel, s in stamps.items()) if folder else 1
+            check(count == record["folders"] + int(folder) and documents == record["notes"] and
+                  len(stamps) - count - documents == record["other"],
+                  "回收站中的文件类型或数量与移入时不符，请检查目录", 409)
+            plan[key] = (record, files.stamp_of((slot / "entry.json").lstat()), stamps)
+            notes += record["notes"]
+            folders += count
+            other += record["other"]
+            if len(examples) < 5:
+                examples.append(record["path"])
+        info = dict(items=len(plan), notes=notes, folders=folders, other=other,
+                    examples=examples, path="" if clear else examples[0])
+        return info, digest(dumps(plan).encode()), plan
+
+    def _purge(self, ticket):
+        scope, expected = self._confirm("purge", ticket)
+        try:
+            _, actual, plan = self._purge_plan(scope)
+        except (Error, OSError, ValueError) as exc:
+            raise Error(BIN_CHANGED, 409) from exc
+        check(actual == expected, BIN_CHANGED, 409)
+        # Never resolve the original path. Only remove enumerated children, then
+        # their empty parents, keeping the receipt until the data is gone.
+        removed = 0
+        try:
+            for key, (_, meta, stamps) in plan.items():
+                slot = self.root / key
+                for rel in reversed(stamps):
+                    path = slot / "data" / rel
+                    before = stamps[rel]
+                    directory = stat.S_ISDIR(before[5])
+                    current = files.stamp_of(_ordinary(path, directory))
+                    if directory:
+                        # Removing children changes directory timestamps and link counts.
+                        check(current[:2] == before[:2], BIN_CHANGED, 409)
+                        path.rmdir()
+                    else:
+                        check(current == before, BIN_CHANGED, 409)
+                        path.unlink()
+                receipt = slot / "entry.json"
+                check(files.stamp_of(_ordinary(receipt, False)) == meta, BIN_CHANGED, 409)
+                receipt.unlink()
+                slot.rmdir()
+                removed += 1
+        except (Error, OSError) as exc:
+            raise Error(f"删除中断，已彻底删除 {removed} 项。当前项可能只删除了部分文件，请检查回收站和目录权限", 409) from exc
+        return dict(removed=removed)
+
     def call(self, name, payload):
         # Called exclusively under WorkspaceApp.lock. Never registered as an MCP tool.
         try:
@@ -230,17 +322,19 @@ class Trash:
             check(not self.app.last_error, "请先同步目录", 409)
             if name == "preview":
                 info, signature, _, _ = self._preview(payload)
-                ticket = uid("confirm")
-                if len(self.tickets) >= 64:
-                    self.tickets.pop(next(iter(self.tickets)))
                 target = (dict(kind="note", id=payload["id"], base=payload["base"])
                           if info["kind"] == "note" else dict(kind="folder", path=info["path"]))
-                self.tickets[ticket] = time.monotonic(), target, signature
-                return dict(info, ticket=ticket)
+                return dict(info, ticket=self._issue("move", target, signature))
             if name == "move":
                 return self._move(payload.get("ticket"))
             if name == "restore":
                 return self._restore(payload.get("id"))
+            if name == "purge-preview":
+                info, signature, _ = self._purge_plan(payload)
+                return dict(info, ticket=self._issue("purge", payload.copy(), signature))
+            if name == "purge":
+                check(set(payload) == {"ticket"}, "彻底删除只接受预览确认凭据")
+                return self._purge(payload["ticket"])
             raise Error("未知回收站操作", 404)
         except (OSError, ValueError, RuntimeError) as exc:
             raise Error("文件已变化或无法访问，请同步目录并检查路径与权限", 409) from exc

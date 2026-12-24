@@ -1,9 +1,11 @@
-"""Browser-only removal and recovery in isolated, file-backed workspaces."""
+"""Browser-only removal, recovery and permanent deletion in isolated workspaces."""
 from importlib.util import find_spec
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 from thoughtflow.store import Error
 
@@ -47,6 +49,16 @@ class TrashTests(unittest.TestCase):
     def entries(self):
         return self.app.call("trash/list", {})["items"]
 
+    def slot(self, entry):
+        return self.folder / ".thoughtflow-trash" / entry["id"]
+
+    def purge_preview(self, entry=None):
+        target = dict(all=True) if entry is None else dict(id=entry["id"])
+        return self.app.call("trash/purge-preview", target)
+
+    def purge(self, preview):
+        return self.app.call("trash/purge", dict(ticket=preview["ticket"]))
+
     def tool(self, name, **args):
         return self.app.gateway.call_tool(self.client, name, args)
 
@@ -71,7 +83,8 @@ class TrashTests(unittest.TestCase):
                          ("note", note["path"], 1, 1))
         self.assertEqual(self.entries(), [])
         self.assertEqual(self.tool("read_note", note_id=oid)["content"], note["body"])
-        for name in ("trash/preview", "trash/move", "trash/list", "trash/restore"):
+        for name in ("trash/preview", "trash/move", "trash/list", "trash/restore",
+                     "trash/purge-preview", "trash/purge"):
             with self.subTest(tool=name), self.assertRaises(Error):
                 self.tool(name, ticket=preview["ticket"])
 
@@ -100,6 +113,181 @@ class TrashTests(unittest.TestCase):
         self.app.graph.refresh()
         self.assertFalse(self.app.data["issues"])
         self.assertEqual(self.tool("get_related_notes", note_id=source["id"])["items"][0]["id"], oid)
+
+        deleted = self.move(self.preview(note))
+        self.purge(self.purge_preview(deleted))
+        self.assertFalse(self.slot(deleted).exists())
+        self.assertEqual(self.app.call("review/detail", dict(id=draft["id"]))["state"], "approved")
+        self.assertIn("blocked", self.app.call("review/detail", dict(id=update["draft_id"])))
+        self.assertEqual(self.app.ws.read_note(source["id"])["body"], "[[误批]]")
+
+    def test_purge_only_selected_tree_even_when_original_path_reused(self):
+        self.create("实验/数据/记录.md")
+        (self.folder / "实验/空目录").mkdir()
+        (self.folder / "实验/数据/附件.png").write_bytes(b"image")
+        (self.folder / "attachments").mkdir()
+        shared = self.folder / "attachments/共享.png"
+        shared.write_bytes(b"shared")
+        entry = self.move(self.preview("实验"))
+        kept = self.move(self.preview(self.create("保留.md")))
+        replacement = self.create("实验/数据/记录.md", "重新创建")
+        self.app = self.start(self.root)
+
+        preview = self.purge_preview(entry)
+        self.assertEqual((preview["items"], preview["path"], preview["notes"], preview["folders"],
+                          preview["other"]), (1, "实验", 1, 3, 1))
+        self.assertEqual((self.slot(entry) / "data/数据/附件.png").read_bytes(), b"image")
+        self.assertEqual(self.purge(preview)["removed"], 1)
+        self.assertFalse(self.slot(entry).exists())
+        self.assertEqual([i["id"] for i in self.entries()], [kept["id"]])
+        self.assertEqual(shared.read_bytes(), b"shared")
+        self.assertEqual(self.app.ws.read_note(replacement["id"])["body"], "重新创建")
+        with self.assertRaises(Error):
+            self.restore(entry)
+        self.restore(kept)
+        self.assertTrue((self.folder / "保留.md").is_file())
+
+    def test_clear_removes_all_payloads_and_receipts(self):
+        with self.assertRaises(Error) as empty:
+            self.purge_preview()
+        self.assertEqual(empty.exception.status, 409)
+        entries = [self.move(self.preview(self.create("同名.md"))) for _ in range(2)]
+        (self.folder / "空目录").mkdir()
+        entries.append(self.move(self.preview("空目录")))
+        preview = self.purge_preview()
+        self.assertEqual((preview["items"], preview["notes"], preview["folders"], preview["other"]),
+                         (3, 2, 1, 0))
+        self.assertTrue(all((self.slot(e) / "data").exists() for e in entries))
+        self.assertEqual(self.purge(preview)["removed"], 3)
+        self.assertFalse(any((self.folder / ".thoughtflow-trash").glob("*")))
+        self.app = self.start(self.root)
+        self.assertEqual(self.entries(), [])
+
+    def test_purge_requires_explicit_scope_and_action_specific_single_use_confirmation(self):
+        entry = self.move(self.preview(self.create("误批.md")))
+        for payload in ({}, {"all": False}, {"all": 1}, {"all": "true"}, {"id": None},
+                        {"id": "../资料"}, {"id": entry["id"], "all": True}, {"all": True, "path": "."}):
+            with self.subTest(payload=payload), self.assertRaises(Error) as invalid:
+                self.app.call("trash/purge-preview", payload)
+            self.assertEqual(invalid.exception.status, 400)
+        with self.assertRaises(Error) as missing:
+            self.purge_preview({"id": "tr_" + "0" * 32})
+        self.assertEqual(missing.exception.status, 404)
+        ticket = self.purge_preview(entry)["ticket"]
+        for payload in ({}, {"id": entry["id"]}, {"all": True}, {"ticket": ticket, "all": True}):
+            with self.subTest(payload=payload), self.assertRaises(Error):
+                self.app.call("trash/purge", payload)
+        active = self.create("保留.md")
+        with self.assertRaises(Error):
+            self.purge(self.preview(active))
+        with self.assertRaises(Error):
+            self.move(self.purge_preview(entry))
+        expired = self.purge_preview(entry)
+        with patch("thoughtflow.workspace.trash.time.monotonic", return_value=time.monotonic() + 601):
+            with self.assertRaises(Error) as stale:
+                self.purge(expired)
+        self.assertEqual(stale.exception.status, 409)
+        self.assertTrue((self.folder / active["path"]).is_file())
+        self.assertTrue((self.slot(entry) / "data").is_file())
+        preview = self.purge_preview(entry)
+        self.purge(preview)
+        with self.assertRaises(Error):
+            self.purge(preview)
+
+    def test_clear_rechecks_entire_set_before_removing_any_item(self):
+        one = self.move(self.preview(self.create("一.md")))
+        preview = self.purge_preview()
+        two = self.move(self.preview(self.create("二.md")))
+        with self.assertRaises(Error) as added:
+            self.purge(preview)
+        self.assertEqual(added.exception.status, 409)
+        self.assertEqual({r["id"] for r in self.entries()}, {one["id"], two["id"]})
+        preview = self.purge_preview()
+        self.restore(one)
+        with self.assertRaises(Error) as restored:
+            self.purge(preview)
+        self.assertEqual(restored.exception.status, 409)
+        self.assertTrue((self.folder / "一.md").is_file())
+        self.assertTrue((self.slot(two) / "data").is_file())
+
+    def test_clear_does_not_skip_or_remove_an_incomplete_entry(self):
+        entries = [self.move(self.preview(self.create(path))) for path in ("甲.md", "乙.md")]
+        preview = self.purge_preview()
+        (self.slot(entries[-1]) / "entry.json").unlink()
+        with self.assertRaises(Error):
+            self.purge(preview)
+        with self.assertRaises(Error):
+            self.purge_preview()
+        for item in entries:
+            self.assertTrue((self.slot(item) / "data").is_file())
+        unknown = self.slot(entries[0]).parent / "unknown"
+        unknown.write_bytes(b"keep")
+        with self.assertLogs(level="WARNING"):
+            listing = self.app.call("trash/list", {})
+        self.assertEqual(listing["skipped"], 2)
+        self.assertEqual([i["id"] for i in listing["items"]], [entries[0]["id"]])
+        self.purge(self.purge_preview(entries[0]))
+        self.assertFalse(self.slot(entries[0]).exists())
+        self.assertTrue((self.slot(entries[1]) / "data").is_file())
+        self.assertEqual(unknown.read_bytes(), b"keep")
+
+    def test_disk_error_does_not_report_success_or_remove_receipt_before_data(self):
+        entry = self.move(self.preview(self.create("误批.md")))
+        preview = self.purge_preview(entry)
+        with patch.object(Path, "unlink", side_effect=PermissionError("read only")):
+            with self.assertRaisesRegex(Error, "删除中断"):
+                self.purge(preview)
+        self.assertTrue((self.slot(entry) / "data").is_file())
+        self.assertTrue((self.slot(entry) / "entry.json").is_file())
+        self.restore(entry)
+
+    def test_unexpected_files_in_trash_are_never_included_in_confirmation(self):
+        self.create("实验/记录.md")
+        entry = self.move(self.preview("实验"))
+        slot = self.slot(entry)
+        extra = slot / "untracked.txt"
+        extra.write_bytes(b"keep")
+        with self.assertRaises(Error):
+            self.purge_preview(entry)
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(self.app.call("trash/list", {})["skipped"], 1)
+        self.assertEqual(extra.read_bytes(), b"keep")
+        extra.unlink()
+        data = slot / "data"
+        (data / "记录.md").rename(data / "外部文件.txt")
+        with self.assertRaises(Error):
+            self.purge_preview()
+        self.assertTrue((data / "外部文件.txt").is_file())
+
+    def test_purge_rechecks_nested_data_and_refuses_links(self):
+        self.create("目录/子/笔记.md")
+        entry = self.move(self.preview("目录"))
+        data = self.slot(entry) / "data/子/笔记.md"
+        preview = self.purge_preview(entry)
+        data.write_bytes(b"modified after preview")
+        with self.assertRaises(Error) as changed:
+            self.purge(preview)
+        self.assertEqual(changed.exception.status, 409)
+        self.assertEqual(data.read_bytes(), b"modified after preview")
+        preview = self.purge_preview()
+        outside = self.root.parent / "outside"
+        outside.write_bytes(b"keep")
+        data.unlink()
+        try:
+            os.symlink(outside, data)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        with self.assertRaises(Error):
+            self.purge(preview)
+        with self.assertRaises(Error):
+            self.purge_preview(entry)
+        self.assertTrue(data.is_symlink())
+        data.unlink()
+        os.link(outside, data)
+        with self.assertRaises(Error):
+            self.purge_preview()
+        self.assertEqual(outside.read_bytes(), b"keep")
+        self.assertTrue(data.is_file())
 
     def test_folder_moves_as_a_unit_and_restores_after_restart(self):
         first = self.create("专题/甲/一.md", "[[二]]")
@@ -147,6 +335,8 @@ class TrashTests(unittest.TestCase):
         deleted = self.move(self.preview(note))
         replica = self.root.parent / "copy"
         copy_workspace(self.root, replica)
+        self.assertEqual(self.purge(self.purge_preview())["removed"], 2)
+        self.assertEqual(self.entries(), [])
         self.app = self.start(replica)
         self.assertFalse(self.app.ws.notes)
         self.restore(deleted)
@@ -277,7 +467,6 @@ class TrashTests(unittest.TestCase):
         self.assertTrue(disk.read_bytes().endswith(b"not synced"))
 
     def test_catalog_failure_rolls_back_both_directions(self):
-        from unittest.mock import patch
         original = self.create("实验/可逆.md")
         path = self.folder / original["path"]
         raw = path.read_bytes()

@@ -37,7 +37,6 @@ const reviews = reviewDesk(
 )
 const nav = [
   ['home', 'House', '首页'],
-  ['library', 'NotebookText', '全部笔记'],
   ['graph', 'Network', '知识图谱'],
   ['mentor', 'Sparkles', 'AI 导师'],
   ['review', 'Inbox', '草稿审核'],
@@ -67,13 +66,11 @@ function rail() {
           name,
         ]) => `<button data-action="${id}" class="${page() === id ? 'chosen' : ''}">${icon(ico)}
       ${name}${
-        id === 'library'
-          ? `<small>${model.nodes.length}</small>`
-          : id === 'review' && reviews.count()
-            ? `<small aria-hidden="true" class="rv-count">${reviews.count()}</small>`
-            : id === 'issues' && model.issues.length
-              ? `<small class="attention">${model.issues.length}</small>`
-              : ''
+        id === 'review' && reviews.count()
+          ? `<small aria-hidden="true" class="rv-count">${reviews.count()}</small>`
+          : id === 'issues' && model.issues.length
+            ? `<small class="attention">${model.issues.length}</small>`
+            : ''
       }</button>`
       )
       .join('')}</nav>
@@ -85,10 +82,14 @@ function rail() {
           const group = model.groups.get(dir)
           return `<button class="dir ${page() === 'folder' && encodeURIComponent(dir) === key() ? 'chosen' : ''}"
         data-dir="${esc(dir)}" title="${esc(dir || '根目录')}"><span class="swatch" style="color:${group[0].color}">${icon('Folder')}</span>
-        <span>${esc(model.dirLabel(dir))}</span><small>${group.length}</small></button>`
+        <span>${esc(model.dirLabel(dir) || '根目录')}</span><small>${group.length}</small></button>`
         })
         .join('') || '<p class="muted">新建笔记时可指定目录</p>'
     }${dirs.length > dirLimit ? btn('more-dirs', 'Plus', '加载更多目录', '更多目录') : ''}</div>
+    <div class="dir-tools">
+      ${btn('manage-folders', 'Folder', '管理文件夹', '管理文件夹')}
+      ${btn('trash', 'Trash2', '回收站', '回收站')}
+    </div>
     <div class="local"><i class="${error || errorCount ? 'warn' : ''}"></i>${status}${btn('refresh', 'RefreshCw', '同步目录', '同步目录')}</div>`
   document.querySelector('.directories').scrollTop = scroll
   const breadcrumb =
@@ -198,14 +199,12 @@ function issueList(items) {
     )
     .join('')
 }
-function library() {
+function listing() {
   const issues = page() === 'issues'
-  const dir = page() === 'folder' ? decodeDir() : null
+  const dir = decodeDir()
   const notes = issues
     ? model.issues
-    : dir === null
-      ? model.latest
-      : [...(model.groups.get(dir) || [])].sort((a, b) => b.modified - a.modified)
+    : [...(model.groups.get(dir) || [])].sort((a, b) => b.modified - a.modified)
   const size = 60,
     pages = Math.ceil(notes.length / size)
   if (listKey !== location.hash) listPage = 1
@@ -226,14 +225,12 @@ function library() {
     <p>以下结果来自最近一次图谱刷新。点击条目核对原文并调整链接。${btn('graph-start', 'RefreshCw', '立即刷新图谱', '刷新图谱')}</p>
     ${pager}
     ${issueList(batch) || '<div class="empty">当前没有需要核对的引用。</div>'}</section>`
-  const tools = dir === null
-    ? btn('manage-folders', 'Folder', '管理文件夹', '管理文件夹') + btn('trash', 'Trash2', '回收站', '回收站')
-    : dir && !/^attachments(\/|$)/i.test(dir)
-      ? btn('delete-folder', 'Trash2', '删除文件夹', '删除文件夹', 'plain trash-danger')
-      : ''
-  return `<section class="listing panel"><header class="library-head"><div><h1>${esc(dir === null ? '全部笔记' : dir || '根目录')}</h1>
-    <small>最近更新 · ${dir === null ? '共' : '当前目录'} ${notes.length} 篇</small></div>
-    <div class="library-tools">${tools}</div></header>
+  const remove = dir && !/^attachments(\/|$)/i.test(dir)
+    ? btn('delete-folder', 'Trash2', '删除文件夹', '删除文件夹', 'plain trash-danger')
+    : ''
+  return `<section class="listing panel"><header class="folder-head"><div><h1>${esc(dir || '根目录')}</h1>
+    <small>最近更新 · 当前目录 ${notes.length} 篇</small></div>
+    ${remove}</header>
     ${pager}
     ${batch.map((n) => row(n)).join('') || '<div class="empty">这个目录还没有笔记。</div>'}</section>`
 }
@@ -255,6 +252,7 @@ function article(n, doc) {
 }
 async function render(keepScroll = false) {
   if (!model || $('editor').open) return
+  if (page() === 'library') history.replaceState(history.state, '', '#home')
   const serial = ++revision
   detach()
   detach = () => {}
@@ -285,7 +283,7 @@ async function render(keepScroll = false) {
   } else if (name === 'review') {
     html = await reviews.page()
     if (serial !== revision || $('editor').open) return
-  } else if (['library', 'issues', 'folder'].includes(name)) html = library()
+  } else if (name === 'issues' || name === 'folder') html = listing()
   else html = home()
   rail()
   $('main').innerHTML = html
@@ -566,7 +564,6 @@ const actions = {
   'mcp-settings': () => go('settings/mcp'),
   'retry-settings': () => render(),
   home: () => go('home'),
-  library: () => go('library'),
   issues: () => go('issues'),
   mentor: () => go('mentor'),
   review: () => {

@@ -1,24 +1,39 @@
-.library-head,
-.library-tools {
+.folder-head,
+.trash-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
 }
-.library-head > div {
+.folder-head > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.library-head h1 {
+.folder-head h1 {
   margin-bottom: 3px;
 }
-.library-tools button {
+.folder-head button {
   font-size: 13px;
   gap: 6px;
 }
-.library-tools button.plain,
+.trash-success,
+.trash-open,
 .trash-row button.plain {
   color: var(--brand);
+}
+.trash-open {
+  text-align: left;
+  white-space: normal;
+  min-height: 36px;
+  font-weight: 600;
+}
+.trash-open:hover {
+  text-decoration: underline;
+}
+.trash-actions {
+  display: flex;
+  gap: 6px;
 }
 button.plain.trash-danger {
   color: #a34336;
@@ -26,6 +41,9 @@ button.plain.trash-danger {
 button.plain.trash-danger:hover {
   background: #fdf0ec;
   color: #8e3225;
+}
+#trash-clear:disabled {
+  cursor: not-allowed;
 }
 .trash-path,
 .trash-row {
@@ -86,12 +104,27 @@ button.plain.trash-danger:hover {
 .trash-foot {
   justify-content: flex-end;
 }
-#trash-confirm {
+#trash-confirm,
+#purge-confirm {
   background: #af4335;
   border-color: #9e392d;
 }
-#trash-confirm:hover {
+#trash-confirm:hover,
+#purge-confirm:hover {
   background: #973629;
+}
+@media (max-width: 516px) {
+  .trash-row {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .trash-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .trash-actions button.plain {
+    min-height: 40px;
+  }
 }
 @media (max-width: 540px), (min-width: 821px) and (max-width: 1100px) {
   .paper [data-action='delete-note'] span,

@@ -95,7 +95,9 @@ export async function exerciseCatalog(page, folder) {
   const invalid = '---\nx: [a\n---\nMarkdown'
   await writeFile(path, invalid)
   await Promise.all(Array.from({ length: 61 }, (_, i) => writeFile(join(folder, `测试${i}.md`), '正文')))
-  await sel('[data-action=library]').click()
+  await sel('#rail [data-dir=""]').click()
+  await sel('.listing h1:text-is("根目录")').waitFor()
+  assert.equal(await sel('[data-action=delete-folder]').count(), 0)
   await click('同步目录')
   await click('查看异常')
   assert.match(await sel('#popup').innerText(), /异常\.md/)

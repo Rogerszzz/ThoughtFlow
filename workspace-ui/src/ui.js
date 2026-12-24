@@ -1,7 +1,6 @@
 import {
   createElement,
   Waypoints,
-  NotebookText,
   Plus,
   Minus,
   Search,
@@ -41,7 +40,6 @@ import {
 
 const icons = {
   Waypoints,
-  NotebookText,
   Plus,
   Minus,
   Search,

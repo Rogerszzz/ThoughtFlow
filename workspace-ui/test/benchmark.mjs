@@ -14,10 +14,12 @@ try {
   )
   page.setDefaultTimeout(90000)
   await page.goto(url)
-  const library = page.locator('[data-action=library]').first()
+  // The Python fixture puts up to 500 notes in each directory.
+  const folder = page.locator('#rail [data-dir="目录000"]')
+  const count = Math.min(Number(size), 500)
   // Both UIs draw the map synchronously in the same turn as the navigation rail.
   await page.locator('.home .net .point[transform]').first().waitFor()
-  const start = await library.evaluate((button) => {
+  const start = await folder.evaluate((button) => {
     const time = performance.now()
     button.click()
     return time
@@ -30,7 +32,7 @@ try {
       const end = performance.now()
       return {
         home_ms: Math.round(start),
-        library_ms: Math.round(end - start),
+        folder_ms: Math.round(end - start),
         rows: document.querySelectorAll(selector).length,
         dom_elements: document.getElementsByTagName('*').length,
       }
@@ -38,12 +40,12 @@ try {
     { selector, start }
   )
   const pages = page.locator('#page-number')
-  assert.equal(Number(await library.locator('small').textContent()), Number(size))
+  assert.equal(Number(await folder.locator('small').textContent()), count)
   if (await pages.count()) {
     assert.equal(results.rows, 60)
-    assert.equal(Number(await pages.getAttribute('max')), Math.ceil(Number(size) / 60))
+    assert.equal(Number(await pages.getAttribute('max')), Math.ceil(count / 60))
   } else {
-    assert.equal(results.rows, Number(size))
+    assert.equal(results.rows, count)
   }
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ chromium: browser.version(), ...results }))

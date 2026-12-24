@@ -163,6 +163,7 @@ header,
 #rail {
   position: fixed;
   inset: 0 auto 0 0;
+  overflow-y: auto;
   width: var(--rail);
   display: flex;
   flex-direction: column;
@@ -263,7 +264,24 @@ nav small,
 .directories {
   overflow: auto;
   flex: 1;
+  min-height: 64px;
   padding-bottom: 15px;
+}
+.dir-tools {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-block: 9px;
+}
+.dir-tools button.plain {
+  flex: auto;
+  gap: 5px;
+  font-size: 13px;
+  padding-inline: 3px;
+  min-height: 38px;
+}
+.dir-tools button svg {
+  width: 16px;
 }
 .directories p {
   margin: 4px 12px;
@@ -313,6 +331,22 @@ nav small,
 }
 .local button svg {
   width: 15px;
+}
+@media (max-height: 700px) {
+  #rail .brand {
+    margin-block: 14px;
+  }
+  #rail nav button {
+    height: 36px;
+  }
+  .dir-title {
+    margin-top: 12px;
+    padding-block: 12px;
+  }
+  .dir-tools,
+  .local {
+    padding-block: 5px;
+  }
 }
 #shade {
   display: none;

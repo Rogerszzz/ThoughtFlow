@@ -9,7 +9,7 @@
 | 路径 | 保存内容 | 维护方式 |
 | --- | --- | --- |
 | `knowledge/` | 用户目录、UTF-8 Markdown、YAML 文件头及其他用户文件 | 当前资料，按原目录结构备份 |
-| `knowledge/.thoughtflow-trash/` | 按回收记录分隔的原件与原始路径信息，随整个 knowledge 目录备份 | 不参与活动笔记扫描、检索、MCP 和图谱生成，恢复前不要手动改动内部结构 |
+| `knowledge/.thoughtflow-trash/` | 按回收记录分隔的原件与原始路径信息，随整个 knowledge 目录备份 | 不参与扫描、检索、MCP 和图谱生成。彻底删除、清空会移除相应原件和回收记录，已有备份保留 |
 | `knowledge/attachments/` | 按内容命名的本地图片，保留上传字节 | 整库备份和恢复包含全部图片 |
 | `.thoughtflow-workspace.json` | 格式 `thoughtflow/workspace-0.2-files` 和库号 | 保留，不手改 |
 | `vault/vault.json`、`runtime/workspace-id` | 资料目录与运行目录的身份绑定 | 随工作区保留，不能混入其他库的文件 |
