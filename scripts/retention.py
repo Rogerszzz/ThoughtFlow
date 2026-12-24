@@ -60,7 +60,10 @@ def inspect_backup(path, vault):
     stamp, kind, prefix = match.groups()
     when = datetime.strptime(stamp, "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=timezone.utc)
     root = identity(path, True)
-    for folder in ("knowledge", "vault", "vault/commits", "runtime"):
+    legacy = rel.read(path / rel.MARKER)["schema"] == rel.LEGACY
+    if legacy:
+        identity(path / "vault/commits", True)
+    for folder in ("knowledge", "vault", "runtime"):
         identity(path / folder, True)
     ids = [root, identity(path / rel.MARKER), identity(path / "vault/vault.json")]
     rel.validate_data(path, vault)
@@ -70,11 +73,14 @@ def inspect_backup(path, vault):
     # A backup opened as an active workspace must not be aged out.
     runtime = path / "runtime"
     allowed = {"control.sqlite", "index.sqlite", "reviews.sqlite", "mentor.json", "workspace-recent.json",
-               "scheduler.lock"}
+               "scheduler.lock", "paths.json", "workspace-id", "graph-settings.json"}
     for file in runtime.iterdir():
         require(file.name in allowed, "运行目录已改变")
         identity(file)
-    for name in ("control.sqlite", "index.sqlite"):
+    if not legacy:
+        require((runtime / "workspace-id").read_text() == vault, "备份身份不匹配")
+        require({p.name for p in (path / "vault").iterdir()} == {"vault.json"}, "含意外历史数据")
+    for name in (("control.sqlite", "index.sqlite") if legacy else ()):
         with (runtime / name).open("rb") as db:
             require(db.read(16) == b"SQLite format 3\x00", "备份索引缺失或不完整")
     # Earlier 0.2 snapshots used only the generated name, vault ID and directory layout.

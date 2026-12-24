@@ -52,7 +52,7 @@ class WorkspaceCLI(unittest.TestCase):
             self.assertEqual(ok("search", "输入整形")[0]["id"], node["id"])
             invalid = cli("--root", root, "workspace", "watch", "--interval", "nan")
             self.assertNotEqual(invalid.returncode, 0)
-            self.assertIn("间隔", invalid.stderr)
+            self.assertIn("watch", invalid.stderr)
 
 
 @unittest.skipUnless(ENABLED, "requires requirements-workspace.txt")
@@ -98,9 +98,9 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o640)
         stamp = path.stat().st_mtime_ns
         again = Workspace(self.root).scan()
-        self.assertEqual((again["revisions"], again["written_ids"], again["sequence"]), (0, 0, 1))
+        self.assertEqual((again["changed"], again["written_ids"]), (0, 0))
         self.assertEqual(path.stat().st_mtime_ns, stamp)
-        self.assertEqual(self.ws.store.verify()["revisions"], 1)
+        self.assertFalse((self.root / "vault/commits").exists())
 
     def test_existing_id_and_empty_file(self):
         oid = "nt_" + "b" * 32
@@ -112,17 +112,20 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(files.parse(blank.read_bytes()).body, "")
         self.assertEqual(self.ws.graph()["edges"][0]["source"], oid)
 
-    def test_bad_inputs_fail_before_writes(self):
+    def test_bad_inputs_preserved_and_healthy_file_indexed(self):
         clean = self.write("a.md", "尚未补 ID")
         for raw in (b"---\nid: no\n---\n", b"---\nid: [list]\n---\n", b"---\ntitle: x",
                     b"---\na: 1\na: 2\n---\n", b"---\nfoo: [\n---\n", b"\xff", b"a\0b"):
             with self.subTest(raw=raw):
                 bad = self.write("z.md", raw)
-                with self.assertRaisesRegex(Error, "z.md"):
-                    self.ws.scan()
+                report = self.ws.sync()
+                self.assertEqual(report["errors"][0]["path"], "z.md")
                 self.assertEqual(bad.read_bytes(), raw)
-                self.assertEqual(clean.read_bytes(), "尚未补 ID".encode())
-        self.assertEqual(self.ws.store.verify()["objects"], 0)
+                self.assertIn("尚未补 ID".encode(), clean.read_bytes())
+                self.assertEqual(len(self.ws.search("尚未补")), 1)
+        bad.write_bytes(b"fixed")
+        self.assertFalse(self.ws.sync()["errors"])
+        self.assertEqual(len(self.ws.notes), 2)
 
     def test_conflict_on_copy_or_lost_id(self):
         path = self.write("z.md", "原文")
@@ -130,14 +133,14 @@ class WorkspaceTest(unittest.TestCase):
         saved = self.ws.graph()
         new = self.write("a.md", "new")
         duplicate = self.write("copy.md", path.read_bytes())
-        with self.assertRaisesRegex(Error, "重复 ID.*copy.md.*z.md") as caught:
-            self.ws.scan()
-        self.assertEqual(caught.exception.status, 409)
-        self.assertEqual(new.read_bytes(), b"new")
+        problems = self.ws.sync()["errors"]
+        self.assertEqual({p["path"] for p in problems}, {"copy.md", "z.md"})
+        self.assertIn("重复 ID", problems[0]["reason"])
+        self.assertEqual(len(self.ws.notes), 1)
+        self.assertIn(b"new", new.read_bytes())
         duplicate.unlink()
         path.write_bytes(b"missing original front matter")
-        with self.assertRaisesRegex(Error, "原有 ID"):
-            self.ws.scan()
+        self.assertIn("原有 ID", Workspace(self.root).sync()["errors"][0]["reason"])
         self.assertEqual(self.ws.graph(), saved)
         self.assertEqual(path.read_bytes(), b"missing original front matter")
 
@@ -151,7 +154,7 @@ class WorkspaceTest(unittest.TestCase):
         (self.folder / "系统动力学").mkdir()
         target = target.rename(self.folder / "系统动力学/输入整形技术.md")
         ws = Workspace(self.root)
-        self.assertEqual(ws.scan()["revisions"], 1)
+        self.assertEqual(ws.scan()["changed"], 1)
         graph = ws.graph()
         self.assertEqual(graph["edges"], [edge])
         self.assertEqual({i["reason"] for i in graph["issues"]}, {"moved"})
@@ -168,10 +171,8 @@ class WorkspaceTest(unittest.TestCase):
         target.unlink()
         self.assertEqual(ws.scan()["notes"], 1)
         self.assertEqual(ws.search("阻尼比"), [])
-        with ws.store.tx() as tx:
-            self.assertEqual(tx.get(edge["target"], 1)["body"], "阻尼比")
-            self.assertEqual(tx.get(edge["target"])["rev"], 2)
-        self.assertEqual(ws.store.verify()["revisions"], 5)
+        self.assertNotIn(edge["target"], ws.notes)
+        self.assertFalse((self.root / "vault/notes").exists())
 
     def test_relative_path_follows_a_moved_source(self):
         src = self.write("笔记/源.md", "[说明](./a%20b.md#x)")
@@ -234,16 +235,14 @@ print('[[无效]] [测试](fake.md)')
         path = self.write("a.md", "one")
         path.chmod(0o444)
         try:
-            with self.assertRaisesRegex(Error, "只读"):
-                self.ws.scan()
+            self.assertIn("只读", self.ws.sync()["errors"][0]["reason"])
         finally:
             path.chmod(0o644)
         try:
             os.link(path, self.root.parent / "external.md")
         except OSError:
             self.skipTest("no hard links on this filesystem")
-        with self.assertRaisesRegex(Error, "硬链接"):
-            self.ws.scan()
+        self.assertIn("硬链接", self.ws.sync()["errors"][0]["reason"])
         self.assertEqual(path.read_bytes(), b"one")
 
     def test_stale_editor_write_is_rejected(self):
@@ -262,38 +261,44 @@ print('[[无效]] [测试](fake.md)')
         self.write("b.md", "关联")
         self.ws.scan()
         original = path.read_bytes()
-        oid = self.ws.graph()["nodes"][0]["id"]
+        oid = self.ws.search("开头")[0]["id"]
         current = self.ws.read_note(oid)
         self.assertEqual(current["body"], "开头\n$$s^{(4)}=0$$\n结尾")
         body = current["body"].replace("=0", "=u")
         updated = self.ws.save_note(oid, base=current["rev"], body=body)
         self.assertEqual(path.read_bytes(), original.replace(b"=0", b"=u"))
-        self.assertEqual(updated["rev"], 2)
-        self.assertEqual(self.ws.save_note(oid, base=2, body=body), updated)
+        self.assertNotEqual(updated["rev"], current["rev"])
+        self.assertEqual(self.ws.save_note(oid, base=updated['rev'], body=body), updated)
         with self.assertRaisesRegex(Error, "版本已变化"):
-            self.ws.save_note(oid, base=1, body="stale draft")
-        self.ws.save_note(oid, base=2, body=body + "\n[[b]]")
+            self.ws.save_note(oid, base=current['rev'], body="stale draft")
+        self.ws.save_note(oid, base=updated['rev'], body=body + "\n[[b]]")
         self.assertIn(b"\r\n[[b]]", path.read_bytes())
+        self.assertFalse(self.ws.graph()["edges"])
+        self.ws.scan()
         self.assertEqual(self.ws.graph()["edges"][0]["source"], oid)
-        self.assertEqual(self.ws.store.verify()["revisions"], 4)
 
     def test_editor_does_not_overwrite_external_change_or_duplicate(self):
         path = self.write("a.md", "first")
         self.ws.scan()
         oid = self.ws.graph()["nodes"][0]["id"]
+        rev = self.ws.read_note(oid)["rev"]
         latest = path.read_bytes().replace(b"first", b"VS Code")
         path.write_bytes(latest)
         with self.assertRaisesRegex(Error, "磁盘内容已变化") as error:
-            self.ws.save_note(oid, base=1, body="draft")
+            self.ws.save_note(oid, base=rev, body="draft")
         self.assertEqual(error.exception.status, 409)
         self.ws.scan()
-        self.write("a copy.md", latest)
-        with self.assertRaisesRegex(Error, "重复 ID"):
-            self.ws.save_note(oid, base=2, body="draft")
+        rev = self.ws.read_note(oid)["rev"]
+        copy = self.write("a copy.md", latest)
+        self.assertEqual(len(self.ws.sync()["errors"]), 2)
+        with self.assertRaises(Error):
+            self.ws.save_note(oid, base=rev, body="draft")
         self.assertEqual(path.read_bytes(), latest)
+        copy.unlink()
+        self.ws.sync()
         path.rename(self.folder / "moved.md")
         with self.assertRaisesRegex(Error, "已移动"):
-            self.ws.save_note(oid, base=2, body="draft")
+            self.ws.save_note(oid, base=rev, body="draft")
 
     def test_mixed_line_endings_and_header_without_final_newline(self):
         raw = b"one\r\ntwo\nthree"
@@ -311,40 +316,27 @@ print('[[无效]] [测试](fake.md)')
         old = self.ws.snapshot.read_bytes()
         note.write_bytes(note.read_bytes().replace(b"before", b"after"))
         restarted = Workspace(self.root)
-        self.assertEqual(restarted.scan()["revisions"], 1)
+        self.assertEqual(restarted.scan()["changed"], 1)
         self.assertEqual(restarted.search("before"), [])
         self.assertEqual(len(restarted.search("after")), 1)
         restarted.snapshot.write_bytes(old)
-        with self.assertRaisesRegex(Error, "过期"):
-            restarted.graph()
+        self.assertEqual(len(restarted.search("after")), 1)
         restarted.snapshot.unlink()
-        self.assertEqual(restarted.scan()["revisions"], 0)
-        self.assertEqual(restarted.graph()["nodes"][0]["rev"], 2)
+        self.assertEqual(restarted.scan()["changed"], 0)
+        self.assertEqual(restarted.graph()["nodes"][0]["rev"], restarted.search("after")[0]["rev"])
 
-    def test_debounce_recovery_and_incremental_parsing(self):
+    def test_incremental_parsing_and_rebuild(self):
         path = self.write("a.md", "unfinished")
         self.write("b.md", "stable")
-        events = []
-        steps = iter(range(12))
-
-        def simulate(_):
-            step = next(steps)
-            if step == 0:
-                path.write_bytes(b"saved")
-            elif step == 4:
-                path.write_bytes(path.read_bytes() + b" [[b]]")
-            elif step == 6:
-                self.write("copy.md", path.read_bytes())
-            elif step == 8:
-                (self.folder / "copy.md").unlink()
-            elif step == 11:
-                raise KeyboardInterrupt
-
-        with mock.patch.object(links, "references", wraps=links.references) as parse:
-            with self.assertRaises(KeyboardInterrupt):
-                self.ws.watch(1, events.append, sleep=simulate)
-            self.assertEqual(parse.call_count, 4)
-        self.assertEqual([e.get("revisions") for e in events], [2, 1, None, 0])
-        self.assertIn("重复 ID", events[2]["error"])
-        self.assertEqual(events[-1]["edges"], 1)
-        self.assertEqual(self.ws.store.verify()["revisions"], 3)
+        self.ws.sync()
+        with mock.patch.object(files, "parse", wraps=files.parse) as parse:
+            self.assertEqual(Workspace(self.root).sync()["changed"], 0)
+            parse.assert_not_called()
+            path.write_bytes(path.read_bytes() + b" [[b]]")
+            self.assertEqual(self.ws.scan()["edges"], 1)
+            self.assertEqual(parse.call_count, 1)
+        before = self.ws.search("stable")
+        self.ws.catalog.unlink()
+        self.ws.sync(rebuild=True, write_ids=False)
+        self.assertEqual(self.ws.search("stable"), before)
+        self.assertFalse((self.root / "runtime/index.sqlite").exists())

@@ -19,7 +19,17 @@ Windows PowerShell 第二行改用 `.\.venv-02\Scripts\python.exe scripts/verify
 
 浏览器验证会创建临时数据目录并启动随机本机端口，模拟 VS Code 新建、移动和并发保存。用 Vditor 改写一处公式后逐字节检查其余原文。还会检查图谱交互、冲突合并、新建文件、手机宽度、模拟模型配置、手动分析、每日计划开关、来源跳转和连续追问。
 
-定时派发、重启后不重复、失败处理和停用通过可控时钟测试。实际外部模型的回答质量、原生 Windows 双击、手机真机、长周期运行、线上服务和五万篇规模不在自动验收范围内。
+定时派发、重启后不重复、失败处理和停用通过可控时钟测试。实际外部模型的回答质量、原生 Windows 双击、手机真机、长周期运行、线上服务需要额外验证。
+
+## 文件库专项
+
+[专项测试](../tests/test_projection.py)覆盖空闲零扫描、图谱损坏与并发、每日和每周计划、原文故障隔离及旧版迁移。[原生平台用例](../tests/test_native.py)可以独立运行。Linux 下模拟缺失的 Windows 目录属性和重解析点，原生 Windows 仍需实机复验。
+
+```powershell
+.\.venv-02\Scripts\python.exe -m unittest discover -s tests -p test_native.py -v
+```
+
+[性能结果和复测命令](PERFORMANCE.md)单独记录 5,000 和 50,000 篇合成数据测试，常规验证不创建大型数据集。
 
 ## Linux 用户服务演练
 
@@ -35,7 +45,7 @@ Windows PowerShell 第二行改用 `.\.venv-02\Scripts\python.exe scripts/verify
 
 ## MCP 联调
 
-基础测试包含 [MCP 与审核](../tests/test_mcp.py)，覆盖权限、重复提交、拒绝、合并、移动、过期预览、并发批准和恢复。默认验证还会将九个工具的注册表与发行清单、工具表及示例配置比对。`--browser` 增加客户端授权和撤销、真文件批准、差异、冲突与手工编辑、移动宽度、审核历史、批准和移除记忆等[交互演练](../workspace-ui/test/reviews.mjs)。`--service` 还会核对每日备份不带授权、升级回滚前后原库授权和待审草稿仍可用。
+基础测试包含 [MCP 与审核](../tests/test_mcp.py)，覆盖权限、重复提交、拒绝、合并、移动、过期预览、并发批准和恢复。默认验证还会将十个工具的注册表与发行清单、工具表及示例配置比对。`--browser` 增加客户端授权和撤销、真文件批准、差异、冲突与手工编辑、移动宽度、审核历史、批准和移除记忆等[交互演练](../workspace-ui/test/reviews.mjs)。`--service` 还会核对每日备份不带授权、升级回滚前后原库授权和待审草稿仍可用。
 
 可选使用独立的 MCP Python SDK 客户端验证 Streamable HTTP 与 stdio。SDK 仅用于验收。以下命令以 Linux 或 macOS 为例，先按页首指引准备工作台环境。
 

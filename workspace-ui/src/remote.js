@@ -39,7 +39,7 @@ function settings({ origin, redirects, clients, port }, labels) {
           `<label class="check"><input type="checkbox" name="scopes" value="${key}" ${key === 'memory' ? '' : 'checked'}>${text}</label>`
       )
       .join('')}</div></fieldset>
-    <small>客户端指定权限时，只授予它请求且你在此勾选的部分。未指定时按勾选项授权。读取权限覆盖全库笔记或全部已确认记忆，修改仍需逐条审核。</small>
+    <small>客户端指定权限时，只授予它请求且你在此勾选的部分。未指定时按勾选项授权。读取笔记会开放全库正文、图谱概览、关联来源和推断理由。读取记忆会开放全部已确认记忆，修改仍需逐条审核。</small>
     <div class="foot"><button type="submit" class="primary">生成一次性配对码</button></div>
   </form>
   <div class="remote-clients"><h3>已授权的 OAuth 连接 · ${clients.length}</h3>

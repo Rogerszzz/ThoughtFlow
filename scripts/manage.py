@@ -120,6 +120,8 @@ class Installation:
             require(app_id.is_file() and rel.read(app_id) == self.info, "安装目录非空或属于其他实例")
         if self.data.exists() and any(self.data.iterdir()):
             rel.validate_data(self.data)
+            require(rel.read(self.data / rel.MARKER)["schema"] == rel.SCHEMA,
+                    "安装服务前请用 scripts/migrate_workspace.py 备份并迁移旧工作区")
         self.app.mkdir(parents=True, exist_ok=True)
         rel.save(app_id, self.info)
         self.backups.mkdir(parents=True, exist_ok=True)
@@ -183,7 +185,8 @@ class Installation:
 
     def begin(self, current, active):
         previous = rel.linked(self.app, "previous")
-        record = dict(current=current.name, previous=previous.name if previous else None, active=active)
+        record = dict(current=current.name, previous=previous.name if previous else None, active=active,
+                      marker=rel.read(self.data / rel.MARKER))
         rel.save(self.journal, record)
 
     def recover(self):
@@ -191,6 +194,9 @@ class Installation:
         old = rel.checked(self.releases, job["current"])
         prev = rel.checked(self.releases, job["previous"]) if job["previous"] else None
         self.service.stop()
+        if job.get("marker", {}).get("schema") == rel.LEGACY:
+            self.verify_data()
+            rel.save(self.data / rel.MARKER, job["marker"])
         rel.point(self.app, "current", old)
         rel.point(self.app, "previous", prev)
         if job["active"]:
@@ -201,10 +207,15 @@ class Installation:
     def maintain(self, purpose, target=None):
         """Back up before every switch. Never rewind the user's live Markdown."""
         current = self.current()
-        if target == current:
+        self.verify_data()
+        legacy = rel.read(self.data / rel.MARKER)["schema"] == rel.LEGACY
+        # Releases prepared by an older manager may still bear the old schema stamp.
+        modern = target and ((target / "scripts/migrate_workspace.py").is_file()
+                             or rel.read(target / rel.STAMP)["schema"] == rel.SCHEMA)
+        if target == current and not (legacy and modern):
             print(f"已经是目标版本 · {current.name}")
             return
-        self.verify_data()
+        require(not target or legacy or modern, "不能用旧存储程序打开新库，请先在独立目录恢复迁移前备份")
         active = self.service.running()
         self.begin(current, active)
         try:
@@ -213,8 +224,13 @@ class Installation:
             backup = self.snapshot(current, purpose)
             if target:
                 rel.probe(target, backup, self.info["vault"])
+                if legacy and modern:
+                    # This recovery copy is independent of normal automatic retention.
+                    permanent = self.backups / ("migration-" + backup.name)
+                    rel.run(rel.python(target), "scripts/migrate_workspace.py", self.data, permanent, cwd=target)
                 rel.point(self.app, "current", target)
-                rel.point(self.app, "previous", current)
+                if current != target:
+                    rel.point(self.app, "previous", current)
             if active:
                 self.service.start(target or current)
             self.journal.unlink()

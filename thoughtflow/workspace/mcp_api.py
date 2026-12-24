@@ -42,7 +42,7 @@ def tool(name, description, properties, required=()):
 
 PAGE = dict(limit=integer(1, 50, default=20), offset=integer(0, 10_000_000, default=0))
 NOTE = string(35, "永久笔记 ID", pattern="^nt_[a-f0-9]{32}$")
-BASE = dict(note_id=NOTE, base_rev=integer(1, 2**31 - 1, description="read_note 返回的 rev"))
+BASE = dict(note_id=NOTE, base_rev=integer(1, 2**53 - 1, description="read_note 返回的 rev"))
 CONTENT = string(MAX_DRAFT, "Markdown 正文，不含 YAML 文件头")
 TOOLS = [
     tool("search_notes", "搜索已收录的标题和正文。省略 query 可看最近更新。",
@@ -51,7 +51,8 @@ TOOLS = [
          dict(note_id=NOTE, offset=integer(0, 16_777_216, default=0),
               limit=integer(1, 60_000, default=20_000)), ["note_id"]),
     tool("list_directories", "列出知识库内的相对目录及直接包含的笔记数，包含空目录。", PAGE),
-    tool("get_related_notes", "按 ID 查看出链和反向链接，不读取历史版本。",
+    tool("get_graph_overview", "获取图谱时间、是否滞后、按来源汇总的关系数量及分目录笔记数。", PAGE),
+    tool("get_related_notes", "按 ID 查看原文出入链及 AI 推断关系，包含来源和推断理由。",
          dict(note_id=NOTE, **PAGE), ["note_id"]),
     tool("propose_note", "提交一篇新笔记供审核。先搜索同类主题，优先补充已有笔记。",
          dict(path=string(1024, "例如 运动控制/轨迹规划/时间缩放.md"), content=CONTENT),
@@ -198,29 +199,39 @@ class Gateway:
         if name == "read_note":
             note = ws.read_note(args["note_id"])
             body = note.pop("body")
+            note.pop("links", None)
             start = args["offset"]
             end = start + args["limit"]
             return dict(note, content=body[start:end], next_offset=end if end < len(body) else None)
         nodes = app.data["nodes"]
         if name == "list_directories":
             dirs = {""}
-            files.inventory(ws.folder, directories=dirs)
+            files.inventory(ws.folder, directories=dirs, errors={})
             counts = Counter(n["path"].rpartition("/")[0] for n in nodes)
             return page([dict(path=p, notes=counts[p]) for p in sorted(dirs)], args)
         if name == "search_notes":
             hits = ws.search(args.get("query", ""), limit=args["limit"])
             return dict(items=[{k: hit[k] for k in ("id", "path", "title", "rev", "summary")} for hit in hits])
+        if name == "get_graph_overview":
+            counts = Counter(n["path"].rpartition("/")[0] for n in nodes)
+            kinds = Counter(edge["kind"] for edge in app.data["edges"])
+            folders = page([dict(path=p, notes=counts[p]) for p in sorted(counts)], args)
+            return dict(folders, notes=len(nodes), markdown=kinds["markdown"], ai=kinds["ai"],
+                        issues=len(app.data["issues"]), generated=app.graph.report.get("generated"),
+                        stale=app.graph.stale)
         if name == "get_related_notes":
-            index = {n["id"]: n for n in nodes}
+            index = ws.notes
             note_id = args["note_id"]
             check(note_id in index, "未找到笔记", 404)
             rows = []
             for edge in app.data["edges"]:
                 if note_id in (edge["source"], edge["target"]):
                     outgoing = edge["source"] == note_id
-                    n = index[edge["target"] if outgoing else edge["source"]]
+                    n = index[edge["target"] if outgoing else edge["source"]]["node"]
                     rows.append(dict(id=n["id"], path=n["path"], rev=n["rev"],
-                                     direction="outgoing" if outgoing else "incoming"))
+                                     kind=edge["kind"], reason=edge.get("reason"),
+                                     direction="related" if edge["kind"] == "ai"
+                                     else "outgoing" if outgoing else "incoming"))
             return page(rows, args)
         return app.reviews.propose(client, name.removeprefix("propose_"), args)
 

@@ -6,7 +6,6 @@ import mimetypes
 import os
 from pathlib import Path
 import threading
-import time
 from urllib.parse import urlsplit
 import webbrowser
 
@@ -15,6 +14,7 @@ from ..server import Handler, MIME, WEB_HEADERS
 from ..store import Error, atomic, check, dumps, uid
 from . import files, mcp_api, remote
 from .oauth import Authorization
+from .graph import Graph
 from .mentor import Mentor
 from .review import Reviews
 
@@ -25,7 +25,9 @@ class WorkspaceApp:
     def __init__(self, workspace):
         self.ws = workspace
         self.lock = threading.RLock()
-        self.last_seen = self.next_poll = None
+        self.patch = None
+        self.errors = {}
+        self.positions = {}
         self.last_error = ""
         self.recent_file = self.ws.store.runtime / "workspace-recent.json"
         self.recent = []
@@ -40,50 +42,50 @@ class WorkspaceApp:
         self.synced = None
         self.data = {"nodes": [], "edges": [], "issues": []}
         self.mentor = Mentor(self)
+        self.graph = Graph(self)
+        self.ws.on_change = self._changed
         self.reviews = Reviews(self)
         self.authorization = Authorization(self.ws.store)
         self.gateway = mcp_api.Gateway(self)
 
     def _publish(self):
-        report = self.ws.graph()
-        self.synced = self.ws.indexed_stamps
-        for node in report["nodes"]:
-            node["modified"] = self.synced[node["path"]][3] // 1_000_000
-        self.data = report
+        if self.synced is None:
+            self.graph.load()
+        self.synced = self.ws.generation
+        self.errors = self.ws.errors
+        nodes = [record["node"] for record in self.ws.notes.values()]
+        self.positions = {n["id"]: i for i, n in enumerate(nodes)}
+        self.data = dict(self.data, nodes=nodes)
+        self.graph.project()
         self.last_error = ""
+        self.patch = None
         self.token = uid("ui")
 
-    def _scan(self, stamps):
-        try:
-            self.ws.scan(stamps)
-            self._publish()
-        except (Error, OSError) as exc:
-            self.last_error = str(exc)
-            self.synced = self.last_seen = None
-            raise
+    @staticmethod
+    def brief(node):
+        return {k: node[k] for k in ("id", "path", "modified", "rev")}
+
+    def _changed(self, node):
+        nodes = self.data["nodes"]
+        oid = node["id"]
+        if oid in self.positions:
+            nodes[self.positions[oid]] = node
+        else:
+            self.positions[oid] = len(nodes)
+            nodes.append(node)
+        self.patch = self.token, self.brief(node)
+        self.token = uid("ui")
+        self.graph.stale = True
 
     def refresh(self):
         with self.lock:
-            stamps = files.inventory(self.ws.folder)
-            time.sleep(0.2)
-            check(stamps == files.inventory(self.ws.folder), "目录仍在变化，请稍后再试", 409)
-            self._scan(stamps)
-
-    def poll(self):
-        """Called by the HTTP loop, even when all browser tabs are closed."""
-        now = time.monotonic()
-        if self.next_poll and now < self.next_poll:
-            return
-        self.next_poll = now + 0.75
-        with self.lock:
             try:
-                stamps = files.inventory(self.ws.folder)
-                if stamps != self.synced and stamps == self.last_seen:
-                    self._scan(stamps)
-                self.last_seen = stamps
+                self.ws.sync()
+                self._publish()
+                self.reviews.recover()
             except (Error, OSError) as exc:
                 self.last_error = str(exc)
-                self.synced = self.last_seen = None
+                raise
 
     def _remember(self, oid):
         if self.recent[:1] == [oid]:
@@ -102,13 +104,26 @@ class WorkspaceApp:
                 return self.authorization.manage(name[7:], payload)
             if name.startswith("access/"):
                 return self.gateway.manage(name[7:], payload)
+            if name == "graph/start":
+                return self.graph.start()
+            if name == "graph/status":
+                return self.graph.status()
+            if name == "graph/settings":
+                return self.graph.configure(payload)
             if name == "refresh":
                 self.refresh()
             if name in {"state", "refresh"}:
                 state = dict(token=self.token, recent=self.recent, error=self.last_error,
                              reviewToken=self.reviews.token, pending=self.reviews.pending, demo=self.gateway.demo)
+                state.update(graphStatus=self.graph.status(), graphToken=self.graph.token,
+                             errorCount=len(self.errors), errors=self.ws.problems()[:100])
                 if payload.get("token") != self.token:
-                    state["graph"] = self.data
+                    if self.patch and payload.get("token") == self.patch[0]:
+                        state["patch"] = [self.patch[1]]
+                    else:
+                        state["catalog"] = [self.brief(node) for node in self.data["nodes"]]
+                if payload.get("graphToken") != self.graph.token:
+                    state["graph"] = dict(edges=self.data["edges"], issues=self.data["issues"])
                 if payload.get("mentorToken") != self.mentor.token:
                     state["mentor"] = self.mentor.public()
                     state["mentorToken"] = self.mentor.token
@@ -122,7 +137,7 @@ class WorkspaceApp:
             if name in {"read", "save"}:
                 check(isinstance(oid, str) and oid.startswith("nt_"), "笔记 ID 无效")
             if name == "read":
-                note = self.ws.read_note(oid)
+                note = self.ws.read_note(oid, latest=True)
                 if payload.get("visit") is True:
                     self._remember(oid)
                 return note
@@ -136,7 +151,6 @@ class WorkspaceApp:
                     note = self.ws.save_note(oid, base=base, body=body)
                 else:
                     note = self.ws.create_note(payload.get("path"), body)
-                self._publish()
                 self._remember(note["id"])
                 return note
             raise Error("工作区接口不存在", 404)
@@ -175,8 +189,19 @@ class WorkspaceHandler(Handler):
 class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = False
 
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, "app"):
+            # Keep the single-writer lock until background publications have drained.
+            for worker in (self.app.graph.worker, self.app.mentor.worker):
+                if worker and worker.is_alive():
+                    worker.join()
+
     def service_actions(self):
-        self.app.poll()
+        try:
+            self.app.graph.tick()
+        except (Error, OSError, ValueError):
+            logging.warning("图谱计划无法执行，请检查运行目录")
         try:
             self.app.mentor.tick()
         except (Error, OSError, ValueError):
@@ -197,8 +222,6 @@ def make_server(workspace, port, dist=DIST):
         try:
             server.app.refresh()
         except (Error, OSError) as exc:
-            # Show invalid Markdown/duplicate IDs in the UI so fixing the files
-            # in VS Code recovers the same session without restarting.
             server.app.last_error = str(exc)
         return server
     except BaseException:

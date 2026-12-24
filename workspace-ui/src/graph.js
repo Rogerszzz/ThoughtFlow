@@ -7,10 +7,13 @@ import {
   forceX,
   forceY,
 } from 'd3-force'
-import { btn, esc, icon } from './ui.js'
-import { leaf } from './model.js'
+import { btn, esc, icon, popup } from './ui.js'
+import { leaf, selection } from './model.js'
 
 const views = new Map()
+const filters = { all: '全部', markdown: '原文引用', ai: 'AI 推断' }
+let filter = 'all'
+
 const limit = 420
 const size = (n) => 5.5 + Math.min(8, Math.sqrt(n.adjacent.size) * 2.4)
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
@@ -22,7 +25,23 @@ export function mapPanel(model, focus = null, large = false) {
   return `<section class="panel map ${local ? 'mini' : ''} ${large ? 'max' : ''}">
     <header><div class="map-heading"><h2>${local ? '局部图谱' : '知识图谱'}</h2>
       <small>${total} 篇笔记${local ? '' : ' · ' + model.edges.length + ' 条关联'}</small></div>
-      ${btn(large ? 'home' : 'graph', large ? 'Minimize2' : 'Maximize2', large ? '返回首页' : '展开图谱', large ? '收起' : local ? '' : '展开')}</header>
+      <div class="map-actions">
+      ${btn('graph-start', 'RefreshCw', '立即刷新图谱', local ? '' : '刷新')}
+      ${btn('graph-settings', 'Settings2', '图谱设置')}
+      ${btn(large ? 'home' : 'graph', large ? 'Minimize2' : 'Maximize2', large ? '返回首页' : '展开图谱', large ? '收起' : local ? '' : '展开')}</div></header>
+    <div class="map-info">
+      ${
+        total
+          ? `<div class="relations" role="group" aria-label="筛选图谱关系">${Object.entries(filters)
+              .map(
+                ([kind, name]) =>
+                  `<button data-kind="${kind}" aria-pressed="${kind === filter}">${kind === 'all' ? '' : '<i></i>'}${name}</button>`
+              )
+              .join('')}</div>`
+          : ''
+      }
+      <small class="map-status" role="status"></small>
+    </div>
     <div class="plane">
       ${
         total
@@ -31,11 +50,11 @@ export function mapPanel(model, focus = null, large = false) {
         ${btn('zoom-out', 'Minus', '缩小')}<button class="pct" data-action="fit" aria-label="适应画布">100%</button>
         ${btn('zoom-in', 'Plus', '放大')}<i></i>${btn('fit', 'Scan', '复位图谱')}</div>
       <div class="map-tip" hidden></div>
-      ${total > limit ? `<span class="cap">显示关联最多的 ${limit} 篇，搜索可查全部</span>` : ''}
+      <span class="cap" hidden></span>
       ${
         local
           ? ''
-          : `<div class="legend">${dirs.map((dir) => `<span title="${esc(dir)}"><i style="background:${model.nodes.find((n) => n.dir === dir).color}"></i>${esc(leaf(dir))}</span>`).join('')}
+          : `<div class="legend">${dirs.map((dir) => `<span title="${esc(dir)}"><i style="background:${model.groups.get(dir)[0].color}"></i>${esc(leaf(dir))}</span>`).join('')}
         ${model.dirs.length > dirs.length ? `<span>另 ${model.dirs.length - dirs.length} 个目录</span>` : ''}</div>`
       }`
           : `<div class="first"><div class="first-art">${icon('Waypoints')}</div><h2>写下第一篇笔记</h2>
@@ -47,12 +66,7 @@ export function mapPanel(model, focus = null, large = false) {
 }
 
 function layout(model, focus, vertical) {
-  const selected = model.nodes
-    .filter((n) => !focus || n === focus || focus.adjacent.has(n.id))
-    .sort((a, b) => Number(b === focus) - Number(a === focus) || b.adjacent.size - a.adjacent.size)
-    .slice(0, limit)
-  const ids = new Set(selected.map((n) => n.id))
-  const edges = model.edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => ({ ...e }))
+  const { selected, edges, total } = selection(model, focus, filter, limit)
   const groups = [...new Set(selected.map((n) => n.dir))]
   const spread = Math.max(125, Math.sqrt(selected.length) * 38)
   const points = selected.map((n, i) => {
@@ -77,23 +91,49 @@ function layout(model, focus, vertical) {
     .force('x', forceX((n) => n.gx).strength(vertical ? 0.16 : 0.075))
     .force('y', forceY((n) => n.gy).strength(vertical ? 0.07 : 0.12))
     .force('center', forceCenter(0, 0))
-    .tick(180)
-  return { points, edges }
+    .tick(selected.length > 100 ? 65 : 150)
+  return { points, edges, total }
 }
 
 export function attachMap(plane, model, focus, open) {
   const svg = plane.querySelector('.net')
   if (!svg) return () => {}
+  let cleanup = draw(plane, svg, model, focus, open)
+  const controls = plane.parentElement.querySelector('.relations')
+  controls.onclick = (event) => {
+    const next = event.target.closest('[data-kind]')?.dataset.kind
+    if (!next || filter === next) return
+    filter = next
+    for (const item of controls.children) item.setAttribute('aria-pressed', item.dataset.kind === filter)
+    cleanup()
+    cleanup = draw(plane, svg, model, focus, open)
+  }
+  return () => cleanup()
+}
+
+function draw(plane, svg, model, focus, open) {
   const compact = !!focus
   const vertical = plane.clientHeight > 1.25 * plane.clientWidth
-  const { points, edges } = layout(model, focus, vertical)
+  const { points, edges, total } = layout(model, focus, vertical)
+  const cap = plane.querySelector('.cap')
+  cap.hidden = total <= limit && (filter === 'all' || edges.length > 0)
+  cap.textContent =
+    total > limit
+      ? `显示关联最多的 ${limit} 篇，搜索可查全部`
+      : '当前视图没有' + filters[filter] + '关系'
   const key = (focus?.id || 'global') + '/' + vertical
   const cam = views.get(key) || { zoom: 1, x: 0, y: 0, offsets: new Map() }
   if (views.size > 40) views.delete(views.keys().next().value)
   views.set(key, cam)
   const tip = plane.querySelector('.map-tip')
   svg.innerHTML =
-    `<g class="lines">${edges.map(() => '<line/>').join('')}</g>` +
+    `<g class="lines">${edges
+      .map(({ kind, reason, source, target }, index) =>
+        kind === 'ai'
+          ? `<g data-edge="${index}" tabindex="0" role="button" aria-label="${esc(source.title + ' 与 ' + target.title + ' · AI 推断 · ' + reason)}"><line data-kind="ai"/><path class="edge-hit"/></g>`
+          : '<line data-kind="markdown"/>'
+      )
+      .join('')}</g>` +
     points
       .map(
         (n) => `<g class="point" data-id="${n.id}" tabindex="0" role="link" aria-label="${esc(n.path)}"
@@ -114,7 +154,7 @@ export function attachMap(plane, model, focus, open) {
     right = Math.max(...xs),
     top = Math.min(...ys),
     bottom = Math.max(...ys)
-  let hover, frame, width, height, cx, cy
+  let hover, relation, frame, width, height, cx, cy
   function paint() {
     frame = 0
     width = plane.clientWidth
@@ -132,7 +172,11 @@ export function attachMap(plane, model, focus, open) {
       p.py = cy + cam.y + (move.y + (p.y - (bottom + top) / 2) * sy) * z
       p.r = size(p) * clamp(Math.sqrt(z), 0.68, 1.45) * (compact ? 0.72 : 1)
       p.el.setAttribute('transform', `translate(${p.px} ${p.py})`)
-      p.el.classList.toggle('dim', !!hover && hover !== p && !hover.adjacent.has(p.id))
+      const edge = hover?.adjacent.get(p.id)
+      p.el.classList.toggle(
+        'dim',
+        !!hover && hover !== p && (!edge || (filter !== 'all' && filter !== edge.kind))
+      )
       p.el.classList.toggle('hot', p === hover || p.id === focus?.id)
       p.el.firstElementChild.setAttribute('r', p.r + 5)
       p.el.children[1].setAttribute('r', p.r)
@@ -141,10 +185,11 @@ export function attachMap(plane, model, focus, open) {
       const line = lines[i]
       for (const [k, v] of Object.entries({ x1: a.px, y1: a.py, x2: b.px, y2: b.py }))
         line.setAttribute(k, v)
-      const touches = hover === a || hover === b
-      line.setAttribute('class', hover ? (touches ? 'active' : 'dim') : '')
-      if (touches) line.style.stroke = hover.color
-      else line.style.stroke = ''
+      if (line.nextElementSibling?.classList.contains('edge-hit')) {
+        line.nextElementSibling.setAttribute('d', `M${a.px},${a.py} L${b.px},${b.py}`)
+      }
+      const touches = hover === a || hover === b || relation === edges[i]
+      line.setAttribute('class', touches ? 'active' : hover || relation ? 'dim' : '')
     })
     const boxes = points.map((p) => [p.px - p.r, p.py - p.r, p.px + p.r, p.py + p.r])
     const sorted = hover ? [hover, ...points.filter((p) => p !== hover)] : points
@@ -179,8 +224,17 @@ export function attachMap(plane, model, focus, open) {
       }
       p.label.style.display = shown ? '' : 'none'
     }
-    tip.hidden = !hover
-    if (hover) {
+    tip.hidden = !hover && !relation
+    tip.classList.toggle('reason', !!relation)
+    if (relation) {
+      const { source, target, reason } = relation
+      tip.textContent = `${source.title} ↔ ${target.title} · ${reason}`
+      tip.style.left =
+        clamp((source.px + target.px - tip.offsetWidth) / 2, 5, width - tip.offsetWidth - 5) + 'px'
+      tip.style.top =
+        clamp((source.py + target.py) / 2 - tip.offsetHeight - 10, 5, height - tip.offsetHeight - 5) +
+        'px'
+    } else if (hover) {
       tip.textContent = hover.path + ' · ' + hover.adjacent.size + ' 条关联'
       tip.style.left = clamp(hover.px - tip.offsetWidth / 2, 5, width - tip.offsetWidth - 5) + 'px'
       tip.style.top = (hover.py < 60 ? hover.py + 44 : hover.py - 55) + 'px'
@@ -198,6 +252,14 @@ export function attachMap(plane, model, focus, open) {
     queue()
   }
   const hit = (target) => points.find((p) => p.id === target.closest('[data-id]')?.dataset.id)
+  const lineAt = (target) => edges[target.closest('[data-edge]')?.dataset.edge]
+  function explain({ source, target, reason }) {
+    popup(
+      'AI 推断关联',
+      `<p>${esc(reason)}</p>
+      ${[source, target].map((n) => `<button class="row" data-note="${n.id}">${icon('FileText')}<span><b>${esc(n.title)}</b><small>${esc(n.path)}</small></span>${icon('ChevronRight')}</button>`).join('')}`
+    )
+  }
   svg.onwheel = (e) => {
     e.preventDefault()
     const rect = svg.getBoundingClientRect()
@@ -213,13 +275,23 @@ export function attachMap(plane, model, focus, open) {
     if (e.button !== 0) return
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
     svg.setPointerCapture(e.pointerId)
-    drag = { startX: e.clientX, startY: e.clientY, node: hit(e.target), moved: fingers.size > 1 }
+    drag = {
+      startX: e.clientX,
+      startY: e.clientY,
+      node: hit(e.target),
+      edge: lineAt(e.target),
+      moved: fingers.size > 1,
+    }
     svg.classList.add('drag')
   }
   svg.onpointermove = (e) => {
     const last = fingers.get(e.pointerId)
     if (!last || !drag) {
-      hover = hit(e.target)
+      const node = hit(e.target),
+        edge = lineAt(e.target)
+      if (node === hover && edge === relation) return
+      hover = node
+      relation = edge
       queue()
       return
     }
@@ -244,7 +316,7 @@ export function attachMap(plane, model, focus, open) {
         cam.y += dy
       }
     }
-    hover = null
+    hover = relation = null
     queue()
   }
   svg.onpointerup = svg.onpointercancel = (e) => {
@@ -256,22 +328,26 @@ export function attachMap(plane, model, focus, open) {
     }
     svg.classList.remove('drag')
     const node = drag && !drag.moved && drag.node
+    if (drag?.edge && !drag.moved && e.type === 'pointerup') explain(drag.edge)
     drag = null
     if (node && e.type === 'pointerup') open(node.id)
   }
-  svg.onpointerleave = svg.onfocusout = () => {
-    hover = null
+  svg.onpointerleave = () => {
+    hover = relation = null
     queue()
   }
-  svg.onfocusin = (e) => {
+  const focusIn = (e) => {
     hover = hit(e.target)
+    relation = lineAt(e.target)
     queue()
   }
+  svg.addEventListener('focusin', focusIn)
+  svg.addEventListener('focusout', svg.onpointerleave)
   svg.onkeydown = (e) => {
-    if (['Enter', ' '].includes(e.key) && hit(e.target)) {
-      e.preventDefault()
-      open(hit(e.target).id)
-    }
+    if (!['Enter', ' '].includes(e.key)) return
+    e.preventDefault()
+    if (hit(e.target)) open(hit(e.target).id)
+    else if (lineAt(e.target)) explain(lineAt(e.target))
   }
   plane.querySelector('.map-tools').onclick = (e) => {
     const action = e.target.closest('button')?.dataset.action
@@ -286,6 +362,8 @@ export function attachMap(plane, model, focus, open) {
   observer.observe(plane)
   paint()
   return () => {
+    svg.removeEventListener('focusin', focusIn)
+    svg.removeEventListener('focusout', svg.onpointerleave)
     observer.disconnect()
     cancelAnimationFrame(frame)
   }

@@ -52,8 +52,12 @@ if __name__ == "__main__":
         info = client.initialize()
         if "thoughtflow/demo" not in info["capabilities"].get("experimental", {}):
             sys.exit("该服务不是示例库，已停止")
-        if len(client.request("tools/list")["tools"]) != 9:
+        if len(client.request("tools/list")["tools"]) != 10:
             sys.exit("请为示例客户端勾选笔记、草稿和记忆权限")
+        summary = client.call("get_graph_overview")
+        print("示例库", summary["notes"], "篇，原文引用", summary["markdown"], "条，AI 关联", summary["ai"], "条")
+        if summary["stale"]:
+            print("图谱可能滞后，可在网页选择立即刷新图谱")
         for result in recipe(client.call):
             print(result["draft_id"], result["state"])
     except (OSError, HTTPException, RuntimeError, ValueError) as exc:

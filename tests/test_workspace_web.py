@@ -41,11 +41,10 @@ class WebTests(unittest.TestCase):
         self.app = self.server.app
         self.oid = self.app.data["nodes"][0]["id"]
 
-    def poll(self):
-        # Advance through two metadata polls without relying on wall-clock time.
-        for _ in range(2):
-            self.app.next_poll = None
-            self.app.poll()
+    def refresh_graph(self):
+        self.app.call("graph/start", {})
+        self.app.graph.worker.join(10)
+        self.assertFalse(self.app.graph.running)
 
     def test_listener_and_origin_guards(self):
         server = self.server
@@ -114,17 +113,24 @@ class WebTests(unittest.TestCase):
         self.assertIn(note["id"].encode(), before)
         state = self.app.call("state", {})
         self.assertEqual(state["recent"], [note["id"]])
-        self.assertEqual(state["graph"]["edges"], [{"source": note["id"], "target": self.oid}])
-        self.assertNotIn("graph", self.app.call("state", {"token": state["token"]}))
-        edit = {"id": note["id"], "base": 1, "body": note["body"].replace("x=1", "x=2")}
-        self.assertEqual(self.app.call("save", edit)["rev"], 2)
+        self.assertTrue(state["graphStatus"]["stale"])
+        self.assertFalse(state["graph"]["edges"])
+        self.refresh_graph()
+        state = self.app.call("state", {})
+        self.assertEqual(state["graph"]["edges"], [{"source": note["id"], "target": self.oid, "kind": "markdown"}])
+        self.assertNotIn("graph", self.app.call("state", {"token": state["token"], "graphToken": state["graphToken"]}))
+        edit = {"id": note["id"], "base": note["rev"], "body": note["body"].replace("x=1", "x=2")}
+        self.assertNotEqual(self.app.call("save", edit)["rev"], note["rev"])
         self.assertEqual(path.read_bytes(), before.replace(b"x=1", b"x=2"))
         self.assertEqual(self.app.call("search", {"text": "四阶"})[0]["id"], note["id"])
         with self.assertRaises(Error) as conflict:
             self.app.call("save", {**edit, "body": "outdated"})
         self.assertEqual(conflict.exception.status, 409)
         self.assertNotIn(b"outdated", path.read_bytes())
-        self.assertEqual(self.ws.store.verify()["revisions"], 3)
+        delta = self.app.call("state", dict(token=state["token"], graphToken=state["graphToken"]))
+        self.assertNotIn("graph", delta)
+        self.assertNotIn("catalog", delta)
+        self.assertEqual(delta["patch"][0]["id"], note["id"])
 
     def test_reject_invalid_paths_and_collisions(self):
         before = self.a.read_bytes()
@@ -148,37 +154,37 @@ class WebTests(unittest.TestCase):
             self.app.call("create", {"path": "link/project/file.md", "body": "test"})
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_watch_tracks_rename_recent_links_deletion_and_recovery(self):
+    def test_manual_refresh_tracks_rename_recent_links_deletion_and_recovery(self):
         self.app.call("create", {"path": "笔记.md", "body": "[[输入整形#原理|整形]]"})
         self.app.call("read", {"id": self.oid, "visit": True})
         moved = self.a.rename(self.folder / "整形技术.md")
-        self.poll()
+        self.refresh_graph()
         state = self.app.call("state", {})
         self.assertEqual(state["graph"]["issues"][0]["reason"], "moved")
-        source = next(n for n in state["graph"]["nodes"] if n["path"] == "笔记.md")
-        self.assertEqual(source["links"][0]["target"], self.oid)
+        source = next(n for n in state["catalog"] if n["path"] == "笔记.md")
+        self.assertEqual(self.app.call("read", {"id":source["id"]})["links"][0]["target"], self.oid)
         with make_server(Workspace(self.root), 0, self.dist) as restarted:
             self.assertEqual(restarted.app.call("state", {})["recent"][0], self.oid)
         duplicate = self.folder / "other.md"
         duplicate.write_bytes(moved.read_bytes())
-        self.poll()
-        self.assertIn("重复 ID", self.app.call("state", {})["error"])
+        self.refresh_graph()
+        self.assertIn("重复 ID", self.app.call("state", {})["errors"][0]["reason"])
         with self.assertRaises(Error):
             self.app.call("save", {"id": self.oid, "base": 2, "body": "lost"})
         duplicate.unlink()
         moved.unlink()
-        self.poll()
+        self.refresh_graph()
         after = self.app.call("state", {"token": state["token"]})
         self.assertFalse(after["error"])
-        self.assertEqual(after["graph"]["nodes"][0]["links"], [])
+        self.assertEqual(self.app.call("read", {"id": source["id"]})["links"], [])
         self.assertEqual(after["graph"]["issues"][0]["reason"], "missing")
 
-    def test_external_changes_reject_stale_save_before_poll(self):
+    def test_external_changes_reject_stale_save_before_sync(self):
         saved = self.app.call("read", {"id": self.oid})
         external = self.a.read_bytes() + b"VS Code\n"
         self.a.write_bytes(external)
         with self.assertRaisesRegex(Error, "磁盘内容已变化"):
             self.app.call("save", {"id": self.oid, "base": saved["rev"], "body": "discard"})
         self.assertEqual(self.a.read_bytes(), external)
-        self.poll()
+        self.refresh_graph()
         self.assertIn("VS Code", self.app.call("read", {"id": self.oid})["body"])

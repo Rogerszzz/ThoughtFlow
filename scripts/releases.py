@@ -13,7 +13,8 @@ import uuid
 from scripts.service import atomic, require
 
 MARKER = ".thoughtflow-workspace.json"
-SCHEMA = "thoughtflow/workspace-0.2"
+LEGACY = "thoughtflow/workspace-0.2"
+SCHEMA = LEGACY + "-files"
 STAMP = ".thoughtflow-release.json"
 BRANCH = "develop/0.2"
 
@@ -84,7 +85,8 @@ def build(source, releases, sha):
         run(sys.executable, "scripts/start.py", "--prepare-only", cwd=dest)
         version = run(python(dest), "-m", "thoughtflow", "--version", cwd=dest, capture=True)
         require(version.startswith("0.2."), "此安装器仅支持 0.2 系列")
-        save(dest / STAMP, dict(commit=sha, version=version, schema=SCHEMA))
+        save(dest / STAMP, dict(commit=sha, version=version,
+                                schema=SCHEMA if (dest / "scripts/migrate_workspace.py").exists() else LEGACY))
         return checked(releases, sha)
     except BaseException:
         # Only remove this attempt's unpublished build.
@@ -96,7 +98,7 @@ def checked(releases, sha):
     dest = releases / revision(sha)
     require(dest.resolve() == dest and (dest / STAMP).is_file(), f"版本缺失或尚未构建完成 · {sha}")
     stamp = read(dest / STAMP)
-    require(stamp["commit"] == sha and stamp["schema"] == SCHEMA and python(dest).is_file()
+    require(stamp["commit"] == sha and stamp["schema"] in (SCHEMA, LEGACY) and python(dest).is_file()
             and (dest / "workspace-ui/dist/index.html").is_file(), f"版本信息不完整 · {sha}")
     return dest
 
@@ -130,7 +132,7 @@ def validate_data(data, expected=None):
     marker = data / MARKER
     require(marker.is_file() and not marker.is_symlink(), "只支持独立的 0.2 个人库")
     record = read(marker)
-    require(record["schema"] == SCHEMA and record["vault"] == read(data / "vault/vault.json")["vault_id"]
+    require(record["schema"] in (SCHEMA, LEGACY) and record["vault"] == read(data / "vault/vault.json")["vault_id"]
             and not (data / "runtime/demo-vault").exists(), "工作区版本、库号或类型不匹配")
     require(expected is None or record["vault"] == expected, "工作区库号与安装记录不符")
     return record["vault"]

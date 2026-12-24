@@ -1,28 +1,31 @@
-"""One explicit Markdown working tree backed by the original immutable Store."""
-from dataclasses import dataclass
+"""Markdown is authoritative. A catalog lookup never opens the graph."""
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 import json
+import os
 from pathlib import Path
-import time
+import sqlite3
+import tempfile
 
-from ..knowledge import query
-from ..store import Store, Error, atomic, check, digest, dumps
+from .. import knowledge
+from ..store import Store, Error, atomic, check, digest, dumps, now, terms
 from . import files, links
 
 MARKER = ".thoughtflow-workspace.json"
-SCHEMA = "thoughtflow/workspace-0.2"
+LEGACY = "thoughtflow/workspace-0.2"
+SCHEMA = "thoughtflow/workspace-0.2-files"
 
 
 @dataclass(frozen=True)
-class _Edit:
+class Write:
     id: str
     path: str
-    rev: int
-    sha: str
-    body: str
+    stamp: tuple | None
+    before: str | None
+    data: bytes
 
 
-def initialize(root: Path) -> None:
-    """Never infer a working tree from an existing production vault."""
+def initialize(root):
     root = root.expanduser().resolve()
     project = Path(__file__).resolve().parents[2]
     check(not root.is_relative_to(project), "请在程序目录外新建测试库")
@@ -32,10 +35,10 @@ def initialize(root: Path) -> None:
           "只允许在新目录或空目录初始化，不能接管已有数据")
     store = Store(root)
     (root / "knowledge").mkdir()
-    atomic(root / MARKER, dumps({"schema": SCHEMA, "vault": store.id}).encode())
+    atomic(root / MARKER, dumps(dict(schema=SCHEMA, vault=store.id)).encode())
 
 
-def _document(path: Path) -> dict:
+def document(path):
     try:
         data = json.loads(path.read_bytes())
     except (ValueError, RecursionError) as error:
@@ -44,250 +47,318 @@ def _document(path: Path) -> dict:
     return data
 
 
-def _validate(root: Path) -> None:
+def validate(root, legacy=False):
     for path in (root / MARKER, root / "runtime", root / "vault", root / "knowledge",
-                 root / "vault" / "vault.json", root / "vault" / "commits"):
+                 root / "vault" / "vault.json"):
         check(path.exists() and path.resolve() == path, "缺少 0.2 工作区或目录已重定向，请检查 --root")
-    marker = _document(root / MARKER)
-    vault = _document(root / "vault" / "vault.json")
-    check(marker.get("schema") == SCHEMA and marker.get("vault")
-          and marker["vault"] == vault.get("vault_id"),
-          "工作目录与历史库不匹配", 409)
+    marker = document(root / MARKER)
+    vault = document(root / "vault" / "vault.json")
+    check(marker.get("vault") and marker["vault"] == vault.get("vault_id")
+          and vault.get("schema") == "thoughtflow/1", "工作目录与库号不匹配", 409)
+    if marker.get("schema") == LEGACY:
+        check(legacy, "旧版工作区请先离线运行 scripts/migrate_workspace.py 并完成备份", 409)
+    else:
+        check(marker.get("schema") == SCHEMA, "不支持的工作区格式", 409)
+    return marker
 
 
-def _prior(tx, note_id):
-    old = tx.get(note_id)
-    meta = old.get("workspace")
-    check(meta and old.get("format") == "md", "发现其他来源的笔记，请使用独立测试库", 409)
-    check(meta["sha"] == digest((meta["prefix"] + old["body"]).encode()),
-          "版本记录在工作目录外发生了修改，请先核对", 409)
-    return {"rev": old["rev"], "path": meta["path"], "sha": meta["sha"],
-            "previous": meta["previous"]}
+def revision(path, sha):
+    # Stable after backup and index loss, fits exactly in a JavaScript Number.
+    return int(digest((path + "\0" + sha).encode())[:13], 16) + 1
 
 
-def _project(tx, path, item, prior, refs):
-    sha = digest(item.bytes())
-    previous = prior["previous"] if prior else []
-    rev = prior["rev"] if prior else 0
-    if prior and prior["path"] != path:
-        previous = sorted((set(previous) | {prior["path"]}) - {path})
-    if not prior or (path, sha) != (prior["path"], prior["sha"]):
-        metadata = dict(path=path, prefix=item.prefix, sha=sha, previous=previous)
-        # A filesystem change records a version only. Do not start AI or grant access.
-        record = tx.put("note", Path(path).stem, oid=item.id, base=rev, format="md",
-                        body=item.body, workspace=metadata, tags=[], question="",
-                        blocks=[], attachments={})
-        rev = record["rev"]
-    return dict(path=path, previous=previous, rev=rev, sha=sha, refs=refs)
+def metadata(path, stamp, item, previous):
+    title = Path(path).stem.strip()
+    check(0 < len(title) <= 250, "笔记名应为 1 至 250 字")
+    node = dict(id=item.id, path=path, title=title, sha=item.sha, rev=revision(path, item.sha),
+                summary=" ".join(item.body[:512].split())[:240], modified=stamp[3] // 1_000_000)
+    refs = links.references(item.body) if "[" in item.body else []
+    return dict(path=path, stamp=stamp, node=node, previous=previous, refs=refs, pending=item.needs_id)
 
 
 class Workspace:
-    def __init__(self, root: Path):
+    def __init__(self, root):
         root = root.expanduser().resolve()
-        _validate(root)
+        validate(root)
         self.store = Store(root, create=False)
         self.folder = root / "knowledge"
         self.snapshot = self.store.runtime / "workspace-graph.json"
-        self._cache = {}
+        self.catalog = self.store.runtime / "catalog.sqlite"
+        self.alias_file = self.store.runtime / "paths.json"
+        self.aliases = document(self.alias_file) if self.alias_file.exists() else {}
+        self.notes = {}
+        self.errors = {}
+        self.generation = 0
+        self.ready = False
+        self.current = links.index({}, False)
+        self.history = links.index({}, True)
+        self.on_change = None
 
-    def _lookup(self, note_id):
-        with self.store.tx() as tx:
-            check(any(node["id"] == note_id for node in self.snapshot_data(tx)["nodes"]),
-                  "笔记不在当前工作目录中", 404)
-            return _prior(tx, note_id)
+    def entry(self, oid):
+        note = self.notes.get(oid)
+        check(note, "笔记不在当前工作目录中，请先同步目录", 404)
+        return note
 
-    def read_note(self, note_id):
-        """Return editable text only when disk and the last successful scan agree."""
-        _validate(self.store.root)
-        prior = self._lookup(note_id)
-        path = prior["path"]
+    def disk(self, path, pending=None):
+        check(self.folder.resolve() == self.folder, "目录已重定向", 409)
         try:
-            stamp = files.stamp_of(files.checked_path(self.folder, path).lstat())
+            stamp = files.stamp_of(files.attributes(self.folder / path))
             raw = files.read(self.folder, path, stamp)
-        except FileNotFoundError as error:
-            raise Error("笔记已移动或移除，请先重新扫描", 409) from error
-        check(digest(raw) == prior["sha"], "磁盘内容已变化，请重新扫描", 409)
-        return dict(id=note_id, rev=prior["rev"], path=path,
-                    body=files.parse(raw).body.replace("\r\n", "\n"))
+            return stamp, files.parse(raw, pending)
+        except OSError as error:
+            raise Error("笔记已移动、移除或不可读，请同步目录", 409) from error
 
-    def save_note(self, note_id, *, base, body):
-        """Optimistic body edit for a local editor. The caller keeps the draft on conflict."""
-        prior = self._lookup(note_id)
-        check(prior["rev"] == base, "版本已变化，请先对照新版", 409)
-        edit = _Edit(note_id, prior["path"], base, prior["sha"], body)
-        self._sync(None, edit)
-        return self.read_note(note_id)
-
-    @property
-    def indexed_stamps(self):
-        return {p: entry[0] for p, entry in self._cache.items()}
+    def read_note(self, note_id, *, latest=False):
+        old = self.entry(note_id)
+        path = old["path"]
+        stamp, item = self.disk(path, note_id if old["pending"] else None)
+        check(item.id == note_id, "笔记 ID 已变化，请同步目录", 409)
+        if item.sha != old["node"]["sha"]:
+            check(latest, "磁盘内容已变化，请同步目录", 409)
+            self._index_one(path, stamp, item)
+            old = self.notes[note_id]
+        refs, _ = links.resolve(note_id, old, self.notes, self.current, self.history)
+        return dict(id=note_id, rev=old["node"]["rev"], path=path, links=refs,
+                    body=item.body.replace("\r\n", "\n"))
 
     def preview_links(self, note_id, path, body):
-        """Resolve just this draft with the same aliases as the published graph."""
-        refs = links.references(body)
-        if not refs:
-            return []
-        notes = {oid: dict(n, refs=[]) for _, oid, n in self._cache.values()}
         if note_id:
-            check(note_id in notes, "原笔记不在当前知识库", 409)
-            notes[note_id]["refs"] = refs
+            old = self.entry(note_id)
         else:
             files.new_path(path)
-            note_id = "draft"
-            notes[note_id] = dict(path=path, previous=[], rev=0, refs=refs)
-        nodes = links.graph(notes)["nodes"]
-        node = next(n for n in nodes if n["id"] == note_id)
-        return [link for link in node["links"] if link["target"] != note_id]
+            old = dict(path=path, previous=[])
+        result, _ = links.resolve(note_id, dict(old, refs=links.references(body)),
+                                  self.notes, self.current, self.history)
+        return [ref for ref in result if ref["target"] != note_id]
 
     def check_links(self, note_id, body, targets):
         resolved = {link["target"] for link in self.preview_links(note_id, None, body)}
         check(set(targets) <= resolved, "建议的链接无法唯一定位，请检查同名、旧路径或未闭合的代码块", 409)
 
-    def create_note(self, path, body):
-        """Create only on explicit save. Never replace a path supplied by the editor."""
-        _validate(self.store.root)
-        files.new_path(path)
+    def plan(self, oid, path, body, base=0):
         check(isinstance(body, str) and "\0" not in body, "请填写有效的 Markdown 正文")
-        check(not any(links.key(path) == links.key(p) for p in self._cache),
-              "已经存在同名笔记，请更换笔记名", 409)
-        check(files.inventory(self.folder) == self.indexed_stamps, "目录已变化，请先刷新", 409)
-        # Don't let a newly created file run into the lost-ID guard after writing.
-        active = {oid for _, oid, _ in self._cache.values()}
-        with self.store.tx() as tx:
-            for row in tx.all("SELECT id FROM idx.heads WHERE kind='note'"):
-                if row["id"] not in active:
-                    check(_prior(tx, row["id"])["path"] != path,
-                          "该路径有已移除的历史笔记，请使用新名称", 409)
+        if oid:
+            old = self.entry(oid)
+            node = old["node"]
+            check(base == node["rev"], "版本已变化，请先对照新版", 409)
+            stamp, item = self.disk(node["path"], oid if old["pending"] else None)
+            check(item.id == oid and item.sha == node["sha"], "磁盘内容已变化，拒绝覆盖", 409)
+            data = replace(item, needs_id=False).edited(body).bytes()
+            return Write(oid, node["path"], stamp, item.sha, data)
+        files.new_path(path)
+        check(not self.current[0].get(links.key(path)), "已经存在同名笔记，请更换笔记名", 409)
+        target = self.folder / path
+        check(not target.exists() and not target.is_symlink(), "已经存在同名文件，请更换笔记名", 409)
         seed = files.parse(b"")
-        data = (seed.prefix + body.replace("\r\n", "\n")).encode()
-        files.create(self.folder, path, data)
-        self.scan()
-        return self.read_note(seed.id)
+        return Write(seed.id, path, None, None, (seed.prefix + body.replace("\r\n", "\n")).encode())
 
-    def _prepare(self, stamps, edit):
-        # Validate the whole batch before writing IDs, including duplicate copies
-        # at different paths. Cached entries contain no document bodies.
-        used, pending, notes = {}, {}, {}
-        if edit:
-            check(edit.path in stamps, "笔记已移动或移除，请先重新扫描", 409)
-        for path, stamp in sorted(stamps.items()):
-            cached = self._cache.get(path)
-            editing = edit and edit.path == path
-            if cached and cached[0] == stamp and not editing:
-                _, oid, note = cached
-                notes[oid] = note
-            else:
-                try:
-                    raw = files.read(self.folder, path, stamp)
-                    if editing:
-                        check(digest(raw) == edit.sha, "磁盘内容已变化，拒绝覆盖", 409)
-                    item = files.parse(raw)
-                    if editing:
-                        check(item.id == edit.id, "磁盘上的笔记 ID 已变化", 409)
-                        item = item.edited(edit.body)
-                    check(not edit or not item.needs_id, "发现新笔记，请先重新扫描", 409)
-                    check(0 < len(Path(path).stem.strip()) <= 250, "笔记名应为 1 至 250 字")
-                    refs = links.references(item.body)
-                except Error as error:
-                    raise Error(f"{path} · {error}", error.status) from error
-                oid = item.id
-                pending[path] = (item, refs)
-            check(oid not in used, f"重复 ID {oid} · {used.get(oid)} 与 {path}", 409)
-            used[oid] = path
-        return pending, notes
+    def _index_one(self, path, stamp, item):
+        oid = item.id
+        old = self.notes.get(oid)
+        check(not old or old["path"] == path, "存在重复 ID", 409)
+        if old and old["stamp"] == stamp and old["node"]["sha"] == item.sha:
+            return
+        record = metadata(path, stamp, item, old["previous"] if old else [])
+        knowledge.update(self.catalog, [], [(record, terms(item.body))])
+        if not old:
+            for paths, names in ([self.current] if self.current is self.history else [self.current, self.history]):
+                paths[links.key(path)].append(oid)
+                names[links.key(Path(path).name)].append(oid)
+        self.notes[oid] = record
+        self.generation += 1
+        if self.on_change:
+            self.on_change(record["node"])
 
-    def scan(self, stamps=None):
-        """Publish new revisions only for changed content or paths."""
-        return self._sync(stamps, None)
+    def apply(self, plan):
+        if not plan.stamp:
+            files.create(self.folder, plan.path, plan.data)
+        elif digest(plan.data) != plan.before:
+            files.replace(self.folder, plan.path, plan.stamp, plan.before, plan.data)
+        stamp, item = self.disk(plan.path)
+        check(item.id == plan.id and item.sha == digest(plan.data), "写入后磁盘再次变化", 409)
+        self._index_one(plan.path, stamp, item)
+        return self.read_note(plan.id)
 
-    def _sync(self, stamps, edit):
-        _validate(self.store.root)
-        stamps = files.inventory(self.folder) if stamps is None else dict(stamps)
-        pending, notes = self._prepare(stamps, edit)
+    def save_note(self, note_id, *, base, body):
+        return self.apply(self.plan(note_id, None, body, base))
+
+    def create_note(self, path, body):
+        return self.apply(self.plan(None, path, body))
+
+    @contextmanager
+    def prepare(self, *, write_ids=True, rebuild=False):
+        # Keep the expanded FTS token stream bounded even for large initial imports.
+        with tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024, dir=self.store.runtime) as spool:
+            yield self._collect(spool, write_ids, rebuild)
+
+    def _collect(self, spool, write_ids, rebuild):
+        """All directory errors abort before publication. No model calls or live index writes."""
+        generation = self.generation
+        validate(self.store.root)
+        rebuild = rebuild or not self.catalog.exists()
+        errors = {}
+        stamps = files.inventory(self.folder, errors=errors)
+        if self.ready:
+            prior = self.notes.copy()
+        else:
+            try:
+                prior = knowledge.load(self.catalog)
+            except (sqlite3.DatabaseError, ValueError, TypeError, KeyError):
+                prior, rebuild = {}, True
+        old_paths = {entry["path"]: oid for oid, entry in prior.items()}
+        old_paths.update(self.aliases.get("protected", {}))
+        aliases = dict(self.aliases.get("moved", {}))
+        notes, changed, seen = {}, {}, {}
         written = 0
-        with self.store.tx() as tx:
-            heads = {row["id"]: row["rev"] for row in
-                     tx.all("SELECT id,rev FROM idx.heads WHERE kind='note'")}
-            if edit:
-                check(heads.get(edit.id) == edit.rev, "版本已变化，请先对照新版", 409)
-            previous = {}
-            for _, oid, cached in self._cache.values():
-                if heads.get(oid) == cached["rev"]:
-                    previous[oid] = cached
-            for oid in heads.keys() - previous.keys():
-                previous[oid] = _prior(tx, oid)
-            for oid, cached in notes.items():
-                check(cached["rev"] == heads.get(oid), "版本已被其他进程修改，请重新扫描", 409)
-            # An old path is free to reuse if the original ID moved elsewhere.
-            active = set(notes) | {item.id for item, _ in pending.values()}
-            absent = {n["path"]: oid for oid, n in previous.items() if oid not in active}
-            for path, (item, _) in pending.items():
-                if item.id not in previous:
-                    check(path not in absent, f"{path} 原有 ID {absent.get(path)} 消失，请先核对", 409)
-            for path, (item, refs) in pending.items():
-                if item.needs_id or (edit and edit.path == path and digest(item.bytes()) != item.sha):
-                    try:
-                        files.replace(self.folder, path, stamps[path], item.sha, item.bytes())
-                    except Error as error:
-                        raise Error(f"{path} · {error}", error.status) from error
-                    written += int(item.needs_id)
-                    stamps[path] = files.stamp_of((self.folder / path).lstat())
-                    check(files.read(self.folder, path, stamps[path]) == item.bytes(),
-                          f"{path} 写入后内容再次改变，请重试", 409)
-                notes[item.id] = _project(tx, path, item, previous.get(item.id), refs)
-            check(files.inventory(self.folder) == stamps, "扫描期间目录变化，请重试", 409)
-            revisions = len(tx.changes)
-            seq = tx.seq + int(bool(revisions))
-            report = links.graph(notes)
-            report.update(vault=self.store.id, sequence=seq)
-        # This is a disposable projection. If a crash leaves it stale, the
-        # sequence check in snapshot_data requires a fresh scan.
-        atomic(self.snapshot, dumps(report).encode())
-        self._cache = {n["path"]: (stamps[n["path"]], oid, n) for oid, n in notes.items()}
-        return dict(notes=len(notes), edges=len(report["edges"]), issues=len(report["issues"]),
-                    written_ids=written, revisions=revisions, sequence=seq)
+        for path, stamp in stamps.items():
+            try:
+                last_id = old_paths.get(path)
+                cached = prior.get(last_id)
+                pending = last_id if cached and cached["pending"] else None
+                if not rebuild and cached and stamp == cached["stamp"] and not (pending and write_ids):
+                    oid, record = last_id, cached
+                else:
+                    raw = files.read(self.folder, path, stamp)
+                    item = files.parse(raw, pending)
+                    oid = item.id
+                    older = prior.get(oid)
+                    previous = set(aliases.get(oid, []))
+                    if older and older["path"] != path:
+                        previous.add(older["path"])
+                    previous.discard(path)
+                    record = metadata(path, stamp, item, sorted(previous))
+            except (Error, OSError, UnicodeError, RecursionError, ValueError, OverflowError) as exc:
+                errors[path] = str(exc)
+                continue
+            if oid in seen:
+                errors[seen[oid]] = errors[path] = f"重复 ID {oid} · {seen[oid]} 与 {path}"
+                notes.pop(oid, None)
+                continue
+            seen[oid] = path
+            notes[oid] = record
+            if record is not cached:
+                offset = spool.tell()
+                size = spool.write(terms(item.body).encode())
+                changed[oid] = (record, offset, size)
+        # Only assign IDs to healthy files and only for an explicit sync or startup.
+        for oid, (record, _, _) in changed.items():
+            if oid not in notes:
+                continue
+            path = record["path"]
+            original = old_paths.get(path)
+            if original and original != oid and original not in seen:
+                errors[path] = f"原有 ID {original} 消失，请先核对"
+                del notes[oid]
+                continue
+            if record["pending"] and write_ids:
+                try:
+                    stamp = record["stamp"]
+                    item = files.parse(files.read(self.folder, path, stamp), oid)
+                    files.replace(self.folder, path, stamp, item.sha, item.bytes())
+                    stamp, saved = self.disk(path)
+                    check(saved.sha == digest(item.bytes()), "写入后文件再次变化", 409)
+                    record.update(metadata(path, stamp, saved, record["previous"]))
+                    written += 1
+                except (Error, OSError) as exc:
+                    errors[path] = str(exc)
+                    del notes[oid]
+                    continue
+            if record["previous"] or oid in aliases:
+                aliases[oid] = record["previous"]
+        protected = {path: old_paths[path] for path in errors if path in old_paths}
+        updates = [value for oid, value in changed.items() if oid in notes]
+        current = links.index(notes, False)
+        history = links.index(notes, True) if any(n["previous"] for n in notes.values()) else current
+        removed = prior.keys() - notes.keys()
+        deleted = sum(prior[oid]["path"] not in errors for oid in removed)
+        return dict(notes=notes, errors=errors, written=written, generation=generation,
+                    aliases=dict(moved=aliases, protected=protected), rebuild=rebuild,
+                    removed=removed, deleted=deleted, updates=updates, spool=spool,
+                    current=current, history=history)
 
-    def snapshot_data(self, tx):
-        check(self.snapshot.is_file(), "请先运行 workspace scan")
-        report = _document(self.snapshot)
-        check(report.get("vault") == self.store.id and report.get("sequence") == tx.seq
-              and all(isinstance(report.get(k), list) for k in ("nodes", "edges", "issues")),
-              "索引已过期，请重新扫描", 409)
-        return report
+    def publish(self, batch):
+        check(self.generation == batch["generation"], "同步期间笔记有变化，请重试", 409)
+        removed, updates = batch["removed"], batch["updates"]
+
+        def rows():
+            for record, offset, size in updates:
+                batch["spool"].seek(offset)
+                yield record, batch["spool"].read(size).decode()
+
+        if batch["rebuild"]:
+            with tempfile.TemporaryDirectory(dir=self.store.runtime) as tmp:
+                target = Path(tmp) / "catalog.sqlite"
+                knowledge.update(target, [], rows(), reset=True)
+                os.replace(target, self.catalog)
+        else:
+            check(self.catalog.exists(), "同步期间索引已移除，请重新同步", 409)
+            if removed or updates:
+                knowledge.update(self.catalog, removed, rows())
+        if self.aliases != batch["aliases"]:
+            atomic(self.alias_file, dumps(batch["aliases"]).encode())
+            self.aliases = batch["aliases"]
+        self.notes, self.errors = batch["notes"], batch["errors"]
+        self.current, self.history = batch["current"], batch["history"]
+        self.ready = True
+        self.generation += 1
+        return dict(notes=len(self.notes), changed=len(updates), removed=batch["deleted"],
+                    written_ids=batch["written"], errors=self.problems())
+
+    def problems(self):
+        return [dict(path=p, reason=e) for p, e in self.errors.items()]
+
+    def sync(self, **options):
+        with self.prepare(**options) as batch:
+            return self.publish(batch)
+
+    def build(self):
+        return dict(links.graph(self.notes, self.current, self.history),
+                    vault=self.store.id, generated=now(), schema=2)
+
+    def scan(self):
+        """CLI/demo: explicit synchronization and Markdown-only graph generation."""
+        result = self.sync()
+        report = self.build()
+        atomic(self.snapshot, dumps(report).encode())
+        return dict(result, edges=len(report["edges"]), issues=len(report["issues"]))
 
     def graph(self):
-        with self.store.tx() as tx:
-            return self.snapshot_data(tx)
+        report = document(self.snapshot)
+        check(report.get("schema") == 2 and report.get("vault") == self.store.id
+              and all(isinstance(report.get(k), list) for k in ("nodes", "edges", "issues"))
+              and isinstance(report.get("generated"), str), "图谱已失效，请刷新")
+        ids = {n["id"] for n in report["nodes"] if isinstance(n["path"], str)
+               and isinstance(n["sha"], str) and isinstance(n["title"], str)}
+        check(len(ids) == len(report["nodes"]) and all(
+            e["source"] in ids and e["target"] in ids and e["kind"] in ("ai", "markdown")
+            and (e["kind"] == "markdown" or isinstance(e.get("reason"), str) and e["reason"].strip())
+            for e in report["edges"]), "图谱关系无效")
+        check(all(isinstance(i, dict) and i.get("source") in ids and i.get("reason") in
+                  ("ambiguous", "moved", "missing") and isinstance(i.get("candidates", []), list)
+                  for i in report["issues"]) and isinstance(report.get("inference", {}), dict),
+              "图谱问题记录无效")
+        for i, n in enumerate(report["nodes"]):
+            current = self.notes.get(n["id"])
+            if current and current["node"]["rev"] == n.get("rev"):
+                report["nodes"][i] = current["node"]
+        return report
 
     def search(self, text, limit=60):
-        with self.store.tx() as tx:
-            paths = {n["id"]: n["path"] for n in self.snapshot_data(tx)["nodes"]}
-            found = []
-            offset = 0
-            while len(found) < limit:
-                batch = query(tx, text, kind="note", limit=100, offset=offset)
-                found.extend(dict(hit, path=paths[hit["id"]]) for hit in batch if hit["id"] in paths)
-                if len(batch) < 100:
-                    break
-                offset += len(batch)
-            return found[:limit]
-
-    def watch(self, interval, emit, *, sleep=time.sleep):
-        """Poll file metadata, debounce saves, and rescan after startup or recovery."""
-        observed = synced = None
-        last_error = None
-        while True:
+        if not self.catalog.exists():
+            return []
+        hits = knowledge.search(self.catalog, text, limit)
+        # Supply match context for late hits without keeping a second plaintext body.
+        words = text.strip().casefold()
+        for hit in hits:
+            if not words or words in hit["title"].casefold() or words in hit["summary"].casefold():
+                continue
             try:
-                current = files.inventory(self.folder)
-                if current != synced and current == observed:
-                    result = self.scan(current)
-                    synced = self.indexed_stamps
-                    last_error = None
-                    emit(result)
-                observed = current
-            except (Error, OSError) as error:
-                observed = synced = None
-                if str(error) != last_error:
-                    last_error = str(error)
-                    emit({"error": last_error})
-            sleep(interval)
+                _, item = self.disk(hit["path"])
+                if item.sha != hit["sha"]:
+                    continue
+                pos = item.body.casefold().find(words)
+                if pos >= 0:
+                    hit["summary"] = item.body[max(0, pos-45):pos+max(135, len(words))]
+            except (Error, OSError):
+                continue
+        return hits

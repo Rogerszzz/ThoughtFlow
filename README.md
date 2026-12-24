@@ -1,61 +1,62 @@
 # ThoughtFlow 0.2
 
-个人知识库 · `0.2.0-dev` · 本机单人开发版
+个人 Markdown 知识库 · `0.2.0-dev` · 本机单人开发版
 
-在 VS Code 里写 Markdown，回到网页用图谱复习、用 Vditor 编辑公式，也可以选中一段笔记向 AI 提问。两端使用同一个 `knowledge/` 目录。不开启 AI 也能写作、搜索和浏览图谱。
+网页和 VS Code 直接读写同一个 `knowledge/` 目录。写作时可用 Vditor 编辑公式和双链，用全文搜索找旧笔记。复习时可查看引用图谱、最近阅读和研究方向。所有这些功能都能在未配置模型时使用。
 
-## 先试示例
+**从旧版 0.2 升级前，请先看[备份与迁移指南](docs/UPGRADE.md)。** 新格式仅保存当前 Markdown，不再为每次保存生成一份正文历史。旧格式工作区须停服、单独备份并迁移。不要手改库标记或让两个版本交替写入同一个目录。
 
-安装 Python 3.12（含 SQLite FTS5）、Node.js 20+ 和 npm。首次启动需要联网安装锁定的依赖。以后通过同一入口启动即可，前端源码变化后会自动重建。
+## 从示例库开始
 
-| 用途 | Windows 双击 | Linux / macOS | 默认目录 | 本机网页 |
+准备 Python 3.12 或更新版本（含 venv、pip 和 SQLite FTS5）、Node.js 20+ 与 npm。首次启动需要联网安装依赖和构建网页。请在可信的单人电脑上运行，工作台仅绑定本机回环地址，没有网页登录。
+
+| 用途 | Windows 双击 | Linux / macOS | 默认工作区 | 网页 |
 | --- | --- | --- | --- | --- |
-| 体验 19 篇运动控制笔记 | [Example.cmd](Example.cmd) | `./example.sh` | `~/ThoughtFlow-02-example` | [示例库](http://127.0.0.1:17840/) |
+| 试用 19 篇运动控制笔记 | [Example.cmd](Example.cmd) | `./example.sh` | `~/ThoughtFlow-02-example` | [示例库](http://127.0.0.1:17840/) |
 | 前台运行个人库 | [Start.cmd](Start.cmd) | `./start.sh --local` | `~/ThoughtFlow-02` | [个人库](http://127.0.0.1:17839/) |
 
-启动器在工程下的 `.venv-02` 安装 Python 依赖，在 `workspace-ui/dist/` 构建本地资源。它只在首次启动时初始化新目录。示例库与个人库相互独立，重启不会重置已写内容。退出服务用 Ctrl+C。
+两个入口分别创建自己的库。再次启动会保留改动。保持终端运行，用 Ctrl+C 停止服务。关闭浏览器后，已启用的后台计划仍会执行。
 
-**已有前一阶段的 0.2 工作区**可以直接指定原目录。请在仓库根目录运行。Windows 也可用 `py -3` 替换 `python`。
+1. 打开示例库，搜索「四阶 S 形轨迹」，进入「编辑笔记」，点公式修改 LaTeX。用「查看改动」核对后保存。
+2. 用 VS Code 打开示例工作区下的 `knowledge/`，新建一篇 UTF-8 Markdown，写入 `[[输入整形]]` 并保存。回网页点侧栏「同步目录」，即可搜索新笔记。
+3. 点图谱上的「刷新」查看新连线。可按「原文引用」筛选，点击节点查看局部关系和反向链接。具体步骤见[网页与 VS Code](docs/WORKSPACE.md)和[示例演练](docs/B01.md)。
 
-```sh
-python scripts/start.py --root "$HOME/ThoughtFlow-02-test"
-```
+## 日常写作与图谱刷新
 
-**首次扫描会补写缺失的 YAML 笔记 ID。** 先用普通 Markdown 副本验证。不要把旧版历史目录作为工作目录。默认只开启本机服务。
+| 操作 | 更新内容 |
+| --- | --- |
+| 打开已收录的笔记 | 直接读取磁盘文件。正文被外部修改时，同步这一篇的索引 |
+| 网页新建、保存或批准笔记草稿 | 写入当前 Markdown，更新这篇笔记的目录和检索记录。图谱标为「待刷新」 |
+| 启动服务或点「同步目录」 | 收录外部新增、改名、移动和删除，更新检索，给正常且缺少 ID 的文件补写 YAML 标识。异常文件单独提示 |
+| 手动或定时刷新图谱 | 先核对文件变化，再解析笔记关系和链接问题。可单独授权 AI 推断。刷新不改正文或文件头 |
 
-## 试用 MCP 和草稿审核
+后台没有常驻目录扫描。图谱默认手动刷新，可在「图谱设置」改为每天或每周定时刷新。首次启动没有可用图谱时，系统会自动生成原文引用图。之后可沿用上次结果，图谱更新期间仍可读写笔记。
 
-在示例库打开「草稿审核 → 载入示例草稿」，即可试用新建、补充、双链和记忆四类建议。首页显示待审核数量。逐条核对原问题、来源和差异，按需改正文、改路径或合并到已有笔记，再决定批准或拒绝。
+个人库从空目录开始。导入已有资料时，保留原件，先把少量 Markdown 副本放进 `knowledge/` 再同步。用 `--root` 指定包含 `knowledge/` 的工作区根目录，例如在 Windows PowerShell 运行 `.\Start.cmd --root "D:\Notes\ThoughtFlow"`，在 Linux 或 macOS 运行 `./start.sh --local --root "$HOME/Notes/ThoughtFlow"`。首次初始化需使用工程目录之外的新目录或空目录。
 
-接入自己的 AI 时，进入「草稿审核 → 连接 AI」，为每个客户端生成单独的令牌。个人库的本机 Streamable HTTP 地址默认为 `http://127.0.0.1:17839/mcp`。支持 [stdio 桥接](scripts/mcp_bridge.py)。默认不共享记忆。参见[九个工具、权限及示例](docs/MCP.md)。
+## 按需使用 AI
 
-## 从其他设备使用
+- **问答与导师**。在「AI 导师」中管理多个兼容模型。阅读时可就选文提问。手动或每日分析会结合全库概览、候选摘要和关系推荐学习主题，附推荐依据、来源笔记和切入点。读取指定候选的完整正文需另行勾选。
+- **图谱推断**。在「图谱设置」核对模型并授权。推断仅连接已有笔记，附简短理由。两篇之间已有原文引用时以原文为准。接口失败仍可生成原文引用。导师报告和推断都不会创建笔记或改写 Markdown。发送范围见[导师与关联说明](docs/MENTOR.md)。
+- **外部 AI 和人工审核**。示例库「草稿审核 → 载入示例草稿」提供新建、补充、双链和记忆四类建议。核对后可编辑、合并、批准或拒绝。笔记类建议经批准才写入文件。审核记录与已确认的个人记忆单独保存。
 
-- 个人 ChatGPT 可选 OpenAI Secure MCP Tunnel。通过 [stdio 入口](examples/tunnel-stdio.sh)连接本机服务，不要求工作台有公网地址。
-- 其他设备或支持 URL 的 AI 客户端可使用独立 HTTPS 入口。提供 OAuth 动态注册、PKCE、一次性配对、令牌刷新与撤销。独立 Bearer 令牌也可按客户端显式启用远程访问。
-- 远程入口默认关闭。本机网页与远程 MCP 分开监听，公网代理只指向专用入口。详见[远程接入教程](docs/REMOTE_MCP.md)及 [Nginx 配置](docs/REMOTE_PROXY.md)。
+## 连接外部客户端
+
+「草稿审核 → 连接 AI」可为每个客户端签发独立令牌。个人库默认 Streamable HTTP 地址为 `http://127.0.0.1:17839/mcp`，也可使用 [stdio 桥接](scripts/mcp_bridge.py)。授予笔记读取权限会开放全库正文、图谱概览和关联理由。共享记忆默认关闭。详见[工具、权限和审核](docs/MCP.md)。
+
+跨设备使用可通过 OpenAI Secure MCP Tunnel 的 [stdio 入口](examples/tunnel-stdio.sh)，或配置独立 HTTPS 入口及 OAuth 配对。独立令牌需另行允许远程使用。远程入口默认关闭，公网代理只转发到专用 MCP 上游。参见[远程接入](docs/REMOTE_MCP.md)和 [Nginx 配置](docs/REMOTE_PROXY.md)。
 
 ## Linux 常驻运行
 
-在已检出的 Git 仓库里，使用能访问 systemd 用户管理器的普通用户运行 `./install.sh`。安装前先看[用户服务与升级](docs/SERVICE.md)。默认工作区为 `~/data/thoughtflow-02`。希望继续使用前台个人库时，停止前台进程并在首次安装时指定 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。
+在 Git 检出目录中，用可访问 systemd 用户管理器的普通用户运行 `./install.sh`。默认工作区为 `~/data/thoughtflow-02`。要沿用兼容的前台个人库，请先停止前台进程，首次安装时指定 `./install.sh --data-dir "$HOME/ThoughtFlow-02"`。安装前请阅读[用户服务指南](docs/SERVICE.md)。
 
-安装后，`./start.sh`、`./stop.sh` 和 `./status.sh` 管理用户服务。`./backup.sh` 创建离线副本，`./upgrade.sh` 按需获取并验证新版，`./rollback.sh` 恢复上一版应用。每日备份可选，默认关闭。成功备份、升级或回滚后自动清理旧版本和过期副本。用 `./cleanup.sh` 预览，详见[保留规则](docs/SERVICE.md#本地自动清理)。提交代码不会触发部署。
+安装后用 `./start.sh`、`./stop.sh`、`./status.sh` 管理服务。`./backup.sh` 创建离线副本，`./upgrade.sh` 和 `./rollback.sh` 切换程序版本。每日备份默认关闭。成功备份、升级或回滚后会按[保留规则](docs/SERVICE.md#本地自动清理)清理过期项目，`./cleanup.sh` 可预览。提交代码不会自动部署。
 
-## 能做什么
+## 更多文档
 
-- 首页展示知识图谱、研究方向和最近阅读。支持拖动、缩放、节点跳转、局部关系和反向链接。未配置导师时按真实链接推荐。
-- 用网页或 VS Code 新建、修改和移动文件。编辑器支持公式、双链、源码预览、差异对照和手动合并。重名或改名引起的待核对项可在「链接检查」中查看。
-- 「AI 导师」可以管理多个兼容模型、手动分析、查看历史或启用每日计划。点击笔记中的「问 AI」可基于全文或选文连续提问。启用前请核对发送范围。模型不直接改写笔记。
-
-## 使用与开发
-
-| 想做的事 | 从这里开始 |
+| 需求 | 文档 |
 | --- | --- |
-| 按步骤学习、试写公式、模拟模型问答 | [示例演练](docs/B01.md) · [示例文件](examples/README.md) |
-| 安装、选目录、使用命令行 | [本机启动](docs/DEPLOYMENT.md) · [网页与 VS Code](docs/WORKSPACE.md) |
-| 模型、来源、调度、失败处理 | [AI 导师](docs/MENTOR.md) |
-| 查看文件格式、备份、恢复与升级 | [存储约定](docs/STORAGE.md) · [升级和恢复](docs/UPGRADE.md) |
-| 理解代码、接口、测试和范围 | [架构决定](DECISIONS.md) · [验收](docs/VERIFICATION.md) · [路线图](docs/ROADMAP.md) |
-| 连接外部 AI、审核草稿与管理记忆 | [MCP 与草稿审核](docs/MCP.md) |
-
-当前版本不提供公网工作台登录、站内执行 Notebook、外部 AI 直接写入正式笔记或 0.1 整库自动迁移。测试环境与实机限制见验收说明。
+| 本机启动、选择目录、命令行操作 | [启动与排错](docs/DEPLOYMENT.md) · [工作区指南](docs/WORKSPACE.md) |
+| 试用笔记、固定回复模型和草稿 | [示例文件](examples/README.md) · [上手演练](docs/B01.md) |
+| 笔记身份、数据保留、恢复工作区 | [存储约定](docs/STORAGE.md) · [备份和升级](docs/UPGRADE.md) |
+| 开发、性能与验收 | [架构决定](DECISIONS.md) · [5 千篇和 5 万篇测试](docs/PERFORMANCE.md) · [验收](docs/VERIFICATION.md) · [功能范围](docs/ROADMAP.md) |

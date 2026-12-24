@@ -83,7 +83,7 @@ class RetentionTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.note.read_bytes(), self.original)
         self.assertEqual(self.live.resolve(), self.inst.data)
-        self.assertTrue(self.ws.store.verify()["revisions"])
+        self.assertTrue(self.ws.search("我的笔记"))
 
     def release(self, number):
         path = self.releases / f"{number:040x}"

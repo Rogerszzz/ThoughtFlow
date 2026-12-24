@@ -1,4 +1,4 @@
-"""Project note links separately from the existing reviewed concept graph."""
+"""Resolve explicit references from current paths and stable move aliases."""
 from collections import defaultdict
 import posixpath
 import re
@@ -62,15 +62,15 @@ def key(path):
     return normalize("NFC", path).casefold()
 
 
-def _index(notes, historical):
-    paths, names = defaultdict(set), defaultdict(set)
+def index(notes, historical):
+    paths, names = defaultdict(list), defaultdict(list)
     for note_id, note in notes.items():
         variants = [note["path"]]
         if historical:
             variants.extend(note["previous"])
         for path in variants:
-            paths[key(path)].add(note_id)
-            names[key(posixpath.basename(path))].add(note_id)
+            paths[key(path)].append(note_id)
+            names[key(posixpath.basename(path))].append(note_id)
     return paths, names
 
 
@@ -95,34 +95,37 @@ def _suggest(kind, origin, path, index):
     return name if len(index[1][key(name)]) == 1 else "/" + stem
 
 
-def graph(notes: dict) -> dict:
-    """A historical path can retain identity but never silently defeat ambiguity."""
-    current = _index(notes, False)
-    history = _index(notes, True)
+def resolve(source, note, notes, current, history):
+    issues = []
+    origin = note["path"]
+    # Share exact destinations with the reader. Re-resolving from filenames
+    # in JavaScript would lose aliases after moves and could mislink namesakes.
+    resolved = []
+    for kind, dest in note["refs"]:
+        active = _find(current, origin, kind, dest)
+        possible = set(_find(history, origin, kind, dest))
+        if kind == "markdown" or dest.startswith(("./", "../")):
+            for older in note["previous"]:
+                possible.update(_find(history, older, kind, dest))
+        info = {"source": source, "path": origin, "syntax": kind, "destination": dest}
+        if len(possible) != 1:
+            issues.append(dict(info, reason="ambiguous" if possible else "missing",
+                               candidates=sorted(notes[n]["path"] for n in possible)))
+            continue
+        target = next(iter(possible))
+        resolved.append({"syntax": kind, "destination": dest, "target": target})
+        if target not in active:
+            proposal = _suggest(kind, origin, notes[target]["path"], history)
+            issues.append(dict(info, reason="moved", target=target, suggested=proposal))
+    return resolved, issues
+
+
+def graph(notes, current, history):
     nodes, issues, edges = [], [], set()
-    for source, note in sorted(notes.items(), key=lambda item: item[1]["path"]):
-        origin = note["path"]
-        # Share exact destinations with the reader. Re-resolving from filenames
-        # in JavaScript would lose aliases after moves and could mislink namesakes.
-        resolved = []
-        nodes.append({"id": source, "path": origin, "rev": note["rev"], "links": resolved})
-        for kind, dest in note["refs"]:
-            active = _find(current, origin, kind, dest)
-            possible = set(_find(history, origin, kind, dest))
-            if kind == "markdown" or dest.startswith(("./", "../")):
-                for older in note["previous"]:
-                    possible.update(_find(history, older, kind, dest))
-            info = {"source": source, "path": origin, "syntax": kind, "destination": dest}
-            if len(possible) != 1:
-                issues.append(dict(info, reason="ambiguous" if possible else "missing",
-                                   candidates=sorted(notes[n]["path"] for n in possible)))
-                continue
-            target = next(iter(possible))
-            resolved.append({"syntax": kind, "destination": dest, "target": target})
-            if source != target:
-                edges.add((source, target))
-            if target not in active:
-                proposal = _suggest(kind, origin, notes[target]["path"], history)
-                issues.append(dict(info, reason="moved", target=target, suggested=proposal))
-    return {"nodes": nodes, "edges": [{"source": s, "target": t} for s, t in sorted(edges)],
-            "issues": issues}
+    for source, note in notes.items():
+        resolved, problems = resolve(source, note, notes, current, history)
+        nodes.append(note["node"])
+        issues.extend(problems)
+        edges.update((source, ref["target"]) for ref in resolved if ref["target"] != source)
+    return dict(nodes=nodes, edges=[dict(source=s, target=t, kind="markdown") for s, t in sorted(edges)],
+                issues=issues)

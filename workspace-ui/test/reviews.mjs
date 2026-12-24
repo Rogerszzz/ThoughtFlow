@@ -83,11 +83,6 @@ export async function exerciseReviews(page, url, folder) {
   assert.equal(await sel('#rv-body').inputValue(), '保留临时修改')
   assert.ok((await readFile(file, 'utf8')).endsWith('磁盘修改\n'))
   await sel('#rv-reload').click()
-  if (!(await sel('#rv-confirm').count())) {
-    await page.waitForFunction(() => document.querySelector('#rail .local i:not(.warn)'))
-    await page.waitForTimeout(1800)
-    await sel('#rv-reload').click()
-  }
   await sel('#rv-confirm').waitFor()
   assert.match(await sel('#rv-content .diff').innerText(), /磁盘修改/)
   assert.equal(await sel('.rv-dialog details textarea').inputValue(), '保留临时修改')
@@ -131,6 +126,7 @@ export async function exerciseReviews(page, url, folder) {
   assert.equal((await tool('get_memory', {})).items.length, 0)
   await tab('approved')
   await inspect('合并实验')
+  await sel('.rv-dialog h3:text-is("原始建议")').waitFor()
   await click('打开当前笔记')
   await sel('.paper h1:text-is("模态测试")').waitFor()
   await page.setViewportSize({ width: 1380, height: 860 })

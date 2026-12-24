@@ -1,10 +1,12 @@
 import './mentor.css'
-import { $, api, btn, esc, popup, icon, toast } from './ui.js'
+import { $, api, revisionLabel, btn, esc, popup, icon, toast } from './ui.js'
 import { titleOf } from './model.js'
 import { renderMarkdown } from './markdown.js'
 
 const summary =
-  '优先选取最近阅读和引用较多的笔记，最多 12 篇。发送标题、前 500 字正文及这些笔记之间的链接序号。'
+  '发送知识图谱概览、领域分布、最多 96 条关联（包括 AI 推断理由），以及最多 48 篇候选笔记的标题、路径、修订号、修改时间、关联数量和每篇最多 240 字的摘要。'
+const fullText = (enabled = false) =>
+  `<label class="check"><input type="checkbox" id="allow-text" autocomplete="off" ${enabled ? 'checked' : ''}>允许模型按需读取候选笔记全文，最多 3 篇，共 24,000 字。超长笔记跳过。</label>`
 const time = (stamp) => stamp?.slice(0, 16).replace('T', ' ')
 const ai = (id, label, value = '', cls = 'plain', symbol = '') =>
   `<button class="${cls}" data-ai="${id}" data-value="${esc(value)}">${symbol ? icon(symbol) : ''}${label}</button>`
@@ -26,8 +28,8 @@ export function advisor(refresh) {
   function topic(item) {
     return `<section class="advice"><div class="kind">${esc(item.kind)}</div>
       <h3>${esc(item.title)}</h3><p>${esc(item.summary)}</p>
-      <h4>推荐依据</h4><p>${esc(item.why)}</p><h4>继续学习</h4><p>${esc(item.next)}</p>
-      <div class="refs">${item.refs
+      <h4>推荐依据</h4><p>${esc(item.why)}</p><h4>学习切入点</h4><p>${esc(item.next)}</p>
+      <h4>依据笔记</h4><div class="refs">${item.refs
         .map((ref) => {
           const note = model.byId.get(ref.id)
           return note
@@ -39,7 +41,7 @@ export function advisor(refresh) {
   function report(record) {
     if (!record) return ''
     const mode = record.trigger === 'daily' ? '每日计划' : '手动分析'
-    return `<small>${time(record.time)} · ${mode} · ${esc(record.model)}${record.count ? ' · 参考 ' + record.count + ' 篇笔记' : ''}</small>
+    return `<small>${time(record.time)} · ${mode} · ${esc(record.model)}${record.total != null ? ' · 知识库 ' + record.total + ' 篇' : ''}${record.count ? ' · 参考 ' + record.count + ' 篇笔记' : ''}${record.read ? ' · 读取 ' + record.read + ' 篇全文' : ''}</small>
       ${
         record.status === 'running'
           ? '<p>正在分析，关闭页面后仍可继续。</p>'
@@ -75,7 +77,7 @@ export function advisor(refresh) {
         <header><h2>${icon('Clock3')}定时分析</h2>${ai('schedule', '设置')}</header>
         <strong>${next}</strong>
         <p>${schedule.due ? '下次执行 ' + time(schedule.due) : '可设置每天自动整理一次学习方向。'}</p>
-        <small>服务运行期间有效，关闭网页不影响计划。</small>
+        <small>${schedule.due ? (schedule.fullText ? '已授权按需读取全文。' : '仅发送概览和摘要。') : ''}服务运行期间有效，关闭网页不影响计划。</small>
       </section></div></div></div>`
   }
 
@@ -143,24 +145,31 @@ export function advisor(refresh) {
     const stamp = token
     popup(
       '分析知识库',
-      `${endpoint()}<p>${summary}</p><small>模型输出仅作为学习建议，保留最近 30 次分析记录。</small>
+      `${endpoint()}<p>${summary}</p>${fullText()}<small>模型输出仅作为学习建议，保留最近 30 次分析记录。</small>
       ${errorBox}<div class="foot"><button data-action="close" class="plain">取消</button>
       <button id="start-ai" class="primary">发送并分析</button></div>`
     )
-    $('start-ai').onclick = () => update('run', {}, stamp)
+    $('start-ai').onclick = () => update('run', { fullText: $('allow-text').checked }, stamp)
   }
   function schedule() {
     const stamp = token
     popup(
       '定时分析',
       `<p>${summary}</p>${current() ? endpoint() : '<p>请先配置模型。</p>'}
+      ${fullText(state.schedule.due && state.schedule.fullText)}
       <label>每天执行时间（北京时间）<input id="when" type="time" value="${esc(state.schedule.time)}" required></label>
       <p class="muted">启用后每天自动发送，服务重启时只补一次错过的计划。暂停不会撤回已经发出的请求。</p>
       ${errorBox}<div class="foot">${state.schedule.due ? '<button class="plain" id="pause">暂停计划</button>' : ''}
       <button class="primary" id="enable">${loaded() ? '确认启用' : '配置模型'}</button></div>`
     )
     $('enable').onclick = () =>
-      loaded() ? update('schedule', { enabled: true, time: $('when').value }, stamp) : settings()
+      loaded()
+        ? update(
+            'schedule',
+            { enabled: true, time: $('when').value, fullText: $('allow-text').checked },
+            stamp
+          )
+        : settings()
     if ($('pause')) $('pause').onclick = () => update('schedule', { enabled: false }, stamp)
   }
   function chat(doc) {
@@ -174,7 +183,7 @@ export function advisor(refresh) {
     const text = selected ? (doc.body.includes(selected) ? selected : '') : doc.body
     popup(
       '问这篇笔记',
-      `<h3>${esc(titleOf(doc.path))} · 版本 ${doc.rev}</h3>${endpoint()}
+      `<h3>${esc(titleOf(doc.path))} · 修订 ${revisionLabel(doc.rev)}</h3>${endpoint()}
       <details ${selected || text.length > 12000 ? 'open' : ''}><summary>${selected ? '选中的原文' : '发送范围'} · 点击核对</summary>
       <label>Markdown 原文片段<textarea id="excerpt" rows="5" maxlength="12000">${esc(text.slice(0, 12000))}</textarea></label></details>
       <div id="conversation"></div><form id="ask-form"><label>我的问题
@@ -208,7 +217,7 @@ export function advisor(refresh) {
         thread.insertAdjacentHTML(
           'beforeend',
           `<p class="question">${esc(question)}</p><div class="prose">${renderMarkdown(reply.answer)}</div>
-          <button class="plain source-note" data-note="${doc.id}">${icon('FileText')}回到原文 · 版本 ${doc.rev}</button>`
+          <button class="plain source-note" data-note="${doc.id}">${icon('FileText')}回到原文 · 修订 ${revisionLabel(doc.rev)}</button>`
         )
         $('ask-text').value = ''
         $('ask-text').focus()
@@ -261,6 +270,7 @@ export function advisor(refresh) {
   })
   return {
     page,
+    current,
     directions,
     chat,
     detail: (item) => popup('研究方向 · AI 导师', topic(item), true),

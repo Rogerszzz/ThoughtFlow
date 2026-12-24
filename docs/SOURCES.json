@@ -8,6 +8,8 @@
     "scripts/start.py",
     "scripts/manage.py",
     "scripts/copy_workspace.py",
+    "scripts/migrate_workspace.py",
+    "tests/benchmark.py",
     "scripts/verify.py",
     "examples/demo_model.py",
     "examples/mcp_demo.py",
@@ -28,12 +30,12 @@
     "check",
     "serve",
     "scan",
-    "watch",
+    "sync",
     "graph",
     "search"
   ],
   "mcpTools": [
-    "search_notes", "read_note", "list_directories", "get_related_notes",
+    "search_notes", "read_note", "list_directories", "get_graph_overview", "get_related_notes",
     "propose_note", "propose_update", "propose_links", "get_memory", "propose_memory"
   ],
   "templates": "examples/knowledge",

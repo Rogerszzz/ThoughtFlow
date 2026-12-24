@@ -1,15 +1,23 @@
 import './app.css'
 import { reviewDesk } from './review.js'
 import { advisor } from './mentor.js'
-import { $, api, btn, esc, icon, popup, toast } from './ui.js'
+import { $, api, revisionLabel, btn, esc, icon, popup, toast } from './ui.js'
 import { indexGraph, topics, leaf } from './model.js'
 import { mapPanel, attachMap } from './graph.js'
+import { graphControls } from './refresh.js'
 import { renderMarkdown } from './markdown.js'
 import { openEditor, notifyEdit } from './editor.js'
 
 let model,
   token,
+  graphToken,
+  graph,
   current,
+  anomalies = [],
+  errorCount = 0,
+  dirLimit = 100,
+  listPage = 1,
+  listKey,
   recent = [],
   section = '',
   theme = 0
@@ -18,6 +26,7 @@ let revision = 0,
   error = '',
   running
 const mentor = advisor(() => sync(false, true))
+const refreshGraph = graphControls(mentor, sync)
 const reviews = reviewDesk(
   () => sync(false, true),
   () => render(true)
@@ -41,7 +50,8 @@ const go = (hash) => {
 const open = (id) => go('note/' + id)
 function rail() {
   const dirs = model.dirs
-  const status = error ? '请检查同步' : '本地文件已同步'
+  const status = error ? '请检查同步' : errorCount ? `${errorCount} 个文件异常` : '本地文件'
+  const scroll = document.querySelector('.directories')?.scrollTop || 0
   $('rail').innerHTML = `<button data-action="home" class="brand"><span>${icon('Waypoints')}</span>
     <strong>ThoughtFlow<small>个人知识库</small></strong></button>
     <nav>${nav
@@ -65,15 +75,17 @@ function rail() {
     <div class="dir-title">知识目录</div>
     <div class="directories">${
       dirs
+        .slice(0, dirLimit)
         .map((dir) => {
           const group = model.groups.get(dir)
           return `<button class="dir ${page() === 'folder' && encodeURIComponent(dir) === key() ? 'chosen' : ''}"
         data-dir="${esc(dir)}" title="${esc(dir || '根目录')}"><span class="swatch" style="color:${group[0].color}">${icon('Folder')}</span>
-        <span>${esc(dirs.some((d) => d !== dir && leaf(d) === leaf(dir)) ? dir : leaf(dir))}</span><small>${group.length}</small></button>`
+        <span>${esc(model.dirLabel(dir))}</span><small>${group.length}</small></button>`
         })
         .join('') || '<p class="muted">新建笔记时可指定目录</p>'
-    }</div>
-    <div class="local"><i class="${error ? 'warn' : ''}"></i>${status}${btn('refresh', 'RefreshCw', '刷新目录')}</div>`
+    }${dirs.length > dirLimit ? btn('more-dirs', 'Plus', '加载更多目录', '更多目录') : ''}</div>
+    <div class="local"><i class="${error || errorCount ? 'warn' : ''}"></i>${status}${btn('refresh', 'RefreshCw', '同步目录', '同步目录')}</div>`
+  document.querySelector('.directories').scrollTop = scroll
   const breadcrumb =
     page() === 'note'
       ? model.byId.get(key())?.title || '笔记'
@@ -139,7 +151,12 @@ function showTopic() {
 function reading() {
   const docs = recent.map((id) => model.byId.get(id)).filter(Boolean)
   const more =
-    docs.length < 3 ? model.latest.filter((n) => !recent.includes(n.id)).slice(0, 3 - docs.length) : []
+    docs.length < 3
+      ? model.latest
+          .slice(0, 3)
+          .filter((n) => !recent.includes(n.id))
+          .slice(0, 3 - docs.length)
+      : []
   return `<section class="reading panel"><header><h2>${icon('History')}最近阅读</h2>
     ${docs.length > 4 ? btn('recent', 'ChevronRight', '全部阅读记录', '全部') : ''}</header>
     ${
@@ -172,30 +189,55 @@ function issueList(items) {
       (i) => `<button class="issue" data-note="${i.source}">
     <span>${esc(reasons[i.reason])}</span><b>${esc(i.destination)}</b>
     <small>来自 ${esc(i.path)}</small>${i.suggested ? `<small>建议目标　${esc(suggestion(i))}</small>` : ''}
-    ${i.candidates?.length ? `<small>候选　${esc(i.candidates.join('、'))}</small>` : ''}</button>`
+    ${Array.isArray(i.candidates) && i.candidates.length ? `<small>候选　${esc(i.candidates.join('、'))}</small>` : ''}</button>`
     )
     .join('')
 }
 function library() {
-  if (page() === 'issues')
-    return `<section class="listing panel"><h1>链接检查</h1>
-    <p>点击条目查看引用原文。确认目标后，在编辑器内调整链接。</p>
-    ${issueList(model.issues) || '<div class="empty">当前没有需要核对的引用。</div>'}</section>`
+  const issues = page() === 'issues'
   const dir = page() === 'folder' ? decodeDir() : null
-  const notes = model.latest.filter((n) => dir === null || n.dir === dir)
+  const notes = issues
+    ? model.issues
+    : dir === null
+      ? model.latest
+      : [...(model.groups.get(dir) || [])].sort((a, b) => b.modified - a.modified)
+  const size = 60,
+    pages = Math.ceil(notes.length / size)
+  if (listKey !== location.hash) listPage = 1
+  listKey = location.hash
+  listPage = Math.max(1, Math.min(listPage, pages))
+  const start = (listPage - 1) * size
+  const batch = notes.slice(start, start + size)
+  const pager =
+    pages > 1
+      ? `<div class="list-pages">
+      <button data-action="prev-page" ${listPage === 1 ? 'disabled' : ''}>上一页</button>
+      <label>第 <input type="number" min="1" max="${pages}" value="${listPage}" id="page-number" aria-label="跳转页码"> / ${pages} 页</label>
+      <button data-action="next-page" ${listPage === pages ? 'disabled' : ''}>下一页</button>
+    </div>`
+      : ''
+  if (issues)
+    return `<section class="listing panel"><h1>链接检查</h1>
+    <p>以下结果来自最近一次图谱刷新。点击条目核对原文并调整链接。${btn('graph-start', 'RefreshCw', '立即刷新图谱', '刷新图谱')}</p>
+    ${pager}
+    ${issueList(batch) || '<div class="empty">当前没有需要核对的引用。</div>'}</section>`
   return `<section class="listing panel"><header><h1>${esc(dir === null ? '全部笔记' : dir || '根目录')}</h1>
     <small>最近更新 · 共 ${notes.length} 篇</small></header>
-    ${notes.map((n) => row(n)).join('') || '<div class="empty">这个目录还没有笔记。</div>'}</section>`
+    ${pager}
+    ${batch.map((n) => row(n)).join('') || '<div class="empty">这个目录还没有笔记。</div>'}</section>`
 }
 function article(n, doc) {
+  const outgoing = [...new Set(doc.links.map((ref) => ref.target))]
+    .map((id) => model.byId.get(id))
+    .filter((target) => target && target !== n)
   const related = (title, list) => `<div class="links"><h3>${title}<small>${list.length}</small></h3>
     ${list.map((r) => row(r)).join('') || '<p class="muted">暂无链接</p>'}</div>`
   return `<div class="document"><section class="paper panel">
     <header>${btn('back', 'ArrowLeft', '返回上一页', '返回')}<div class="note-actions">${btn('ask', 'Sparkles', '问这篇笔记', '问 AI')}${btn('edit', 'PencilLine', '编辑笔记', '编辑笔记', 'primary')}</div></header>
-    <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 版本 ${doc.rev}</div>
-    <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, n) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
+    <article><h1>${esc(n.title)}</h1><div class="path">${icon('FileText')}${esc(n.path)} · 修订 ${revisionLabel(doc.rev)}</div>
+    <div class="prose">${doc.body.trim() ? renderMarkdown(doc.body, doc) : '<p class="muted">正文为空，点击「编辑笔记」开始写作。</p>'}</div></article></section>
     <aside class="stack">${mapPanel(model, n)}
-      <section class="panel related">${related('反向链接', n.incoming)}${related('文中引用', n.outgoing)}
+      <section class="panel related">${related('反向链接', n.incoming)}${related('文中引用', outgoing)}
       ${n.issues.length ? '<h3>需要核对</h3>' + issueList(n.issues) : ''}</section></aside></div>`
 }
 async function render(keepScroll = false) {
@@ -220,7 +262,7 @@ async function render(keepScroll = false) {
       html = article(n, doc)
     } catch (e) {
       if (serial !== revision) return
-      html = `<section class="panel empty"><p>${esc(e.message)}</p>${btn('refresh', 'RefreshCw', '刷新目录', '刷新目录')}${btn('home', 'House', '返回首页', '返回首页')}</section>`
+      html = `<section class="panel empty"><p>${esc(e.message)}</p>${btn('refresh', 'RefreshCw', '同步外部文件', '同步目录')}${btn('home', 'House', '返回首页', '返回首页')}</section>`
     }
   } else if (name === 'graph') html = mapPanel(model, null, true)
   else if (name === 'mentor') html = mentor.page()
@@ -234,6 +276,16 @@ async function render(keepScroll = false) {
   document.title = (focus?.title || '个人知识库') + ' · ThoughtFlow'
   const plane = $('main').querySelector('.plane')
   if (plane) detach = attachMap(plane, model, focus, open)
+  refreshGraph.update()
+  if ($('page-number'))
+    $('page-number').onchange = (e) => {
+      const value = e.target.valueAsNumber
+      if (!Number.isInteger(value) || !e.target.validity.valid) e.target.value = listPage
+      else {
+        listPage = value
+        render()
+      }
+    }
   window.scrollTo(0, top)
   if (section) {
     const target = [...document.querySelectorAll('.prose :is(h1,h2,h3,h4,h5,h6)')].find(
@@ -245,39 +297,72 @@ async function render(keepScroll = false) {
 }
 
 function notice(message) {
-  error = message
-  $('notice').hidden = !message
-  $('notice').innerHTML = message
-    ? `<span>${esc(message)}</span>${btn('refresh', 'RotateCw', '重试', '重试')}`
-    : ''
+  error = message || ''
+  $('notice').hidden = !error && !errorCount
+  $('notice').innerHTML = error
+    ? `<span>${esc(error)}</span>${btn('refresh', 'RotateCw', '重试', '重试')}`
+    : errorCount
+      ? `<span>同步时跳过 ${errorCount} 个异常文件，其余笔记可正常使用。</span>${btn('anomalies', 'FileText', '查看异常', '查看异常')}`
+      : ''
 }
+
+function showAnomalies() {
+  popup(
+    '同步异常',
+    `<p>请在本地修复这些文件，再同步目录。${errorCount > anomalies.length ? '仅列出前 ' + anomalies.length + ' 项。' : ''}</p>
+    ${anomalies.map(({ path, reason }) => `<p><b>${esc(path)}</b><br><small>${esc(reason)}</small></p>`).join('')}`
+  )
+}
+
 async function sync(force = false, afterSave = false) {
-  if (running) {
+  while (running) {
     await running
     if (!force && !afterSave) return
   }
   running = (async () => {
     try {
-      const data = await api(force ? 'refresh' : 'state', { token, mentorToken: mentor.stamp() })
-      const changed =
-        reviews.stamp() !== data.reviewToken ||
-        data.mentor ||
-        data.graph ||
-        data.error !== error ||
-        recent.join() !== data.recent.join()
+      const data = await api(force ? 'refresh' : 'state', {
+        token,
+        graphToken,
+        mentorToken: mentor.stamp(),
+      })
+      const catalogChanged = !!(data.catalog || data.patch)
+      const graphChanged = !!data.graph
+      const reviewChanged = reviews.stamp() !== data.reviewToken
+      const recentChanged = recent.join() !== data.recent.join()
+      const noticeChanged = (data.error || '') !== error || errorCount !== data.errorCount
       recent = data.recent
-      notice(data.error)
-      if (data.graph) {
-        model = indexGraph(data.graph)
-        token = data.token
+      anomalies = data.errors || []
+      errorCount = data.errorCount || 0
+      if (noticeChanged) notice(data.error)
+      refreshGraph.update(data.graphStatus)
+      if (data.patch) model.patch(data.patch)
+      if (graphChanged) graph = data.graph
+      if (data.catalog || graphChanged || !model) {
+        const catalog =
+          data.catalog ??
+          model?.nodes.map(({ id, path, modified, rev }) => ({ id, path, modified, rev })) ??
+          []
+        model = indexGraph(catalog, graph)
       }
+      token = data.token
+      graphToken = data.graphToken
       mentor.receive(data, model)
       reviews.receive(data, model)
       if ($('editor').open) {
-        if (!afterSave) notifyEdit(model)
+        if (!afterSave && catalogChanged) notifyEdit(model)
         return
       }
-      if (changed || force) await render(true)
+      const visible = page()
+      const changed =
+        force ||
+        catalogChanged ||
+        (graphChanged && ['graph', 'home', 'note', 'issues'].includes(visible)) ||
+        (reviewChanged && ['review', 'home'].includes(visible)) ||
+        (data.mentor && ['mentor', 'home'].includes(visible)) ||
+        (recentChanged && visible === 'home')
+      if (changed) await render(true)
+      else if (reviewChanged || noticeChanged || graphChanged) rail()
     } catch (err) {
       notice(err.message)
     }
@@ -309,10 +394,19 @@ function newNote() {
     `<form id="new-form"><label>笔记标题
     <input id="name" required autocomplete="off" maxlength="180" placeholder="例如，输入整形" autofocus></label>
     <label>保存目录<input id="folder" value="${esc(folder)}" list="dirs" placeholder="根目录，可输入新目录如 运动控制/轨迹规划"></label>
-    <datalist id="dirs">${model.dirs.map((dir) => `<option value="${esc(dir)}">`).join('')}</datalist>
+    <datalist id="dirs"></datalist>
     <p class="form-error" role="alert"></p><div class="foot"><small>保存时创建文件和目录</small>
     <button type="submit" class="primary">开始编辑</button></div></form>`
   )
+  $('folder').oninput = () => {
+    const text = $('folder').value.toLowerCase()
+    const dirs = text ? model.dirs.filter((d) => d.toLowerCase().includes(text)) : model.dirs
+    $('dirs').innerHTML = dirs
+      .slice(0, 100)
+      .map((dir) => `<option value="${esc(dir)}">`)
+      .join('')
+  }
+  $('folder').oninput()
   $('new-form').onsubmit = (ev) => {
     ev.preventDefault()
     const title = $('name').value.trim().replace(/\.md$/i, '').trim()
@@ -382,9 +476,25 @@ const actions = {
   menu: () =>
     document.body.classList.toggle(matchMedia('(max-width: 1000px)').matches ? 'drawer' : 'fold'),
   refresh: async () => {
+    toast('正在同步目录…')
     await sync(true)
-    if (!error) toast('已刷新工作目录')
+    if (!error) toast(errorCount ? `已同步目录，跳过 ${errorCount} 个异常文件` : '已同步目录')
   },
+  anomalies: showAnomalies,
+  'more-dirs': () => {
+    dirLimit += 100
+    rail()
+  },
+  'prev-page': () => {
+    listPage--
+    render()
+  },
+  'next-page': () => {
+    listPage++
+    render()
+  },
+  'graph-start': refreshGraph.start,
+  'graph-settings': refreshGraph.settings,
   home: () => go('home'),
   library: () => go('library'),
   issues: () => go('issues'),

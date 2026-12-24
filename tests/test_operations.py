@@ -55,6 +55,41 @@ class Operations(unittest.TestCase):
         self.assertFalse(self.inst.journal.exists())
         self.assertEqual(self.note.read_bytes(), b"before\n")
 
+    def test_migration_of_prepared_release_and_failed_first_activation(self):
+        from scripts.migrate_workspace import migrate
+        # A previous manager may have built a new tree but stamped it as legacy.
+        for release in (self.new, self.old):
+            stamp = release / releases.STAMP
+            releases.save(stamp, dict(releases.read(stamp), schema=releases.LEGACY))
+        (self.new / "scripts").mkdir()
+        (self.new / "scripts/migrate_workspace.py").touch()
+        marker = self.data / releases.MARKER
+        old = dict(releases.read(marker), schema=releases.LEGACY)
+        releases.save(marker, old)
+        (self.data / "vault/commits").mkdir()
+
+        def copy(_release, data, dest):
+            return copy_workspace(data, dest)
+
+        def convert(_python, script, data, backup, cwd):
+            self.assertEqual((cwd, script), (self.new, "scripts/migrate_workspace.py"))
+            self.assertTrue(any(self.inst.backups.glob("*-upgrade-*")))
+            migrate(data, backup)
+
+        with patch("scripts.releases.copy", side_effect=copy), patch("scripts.releases.probe"), \
+                patch("scripts.releases.run", side_effect=convert), patch("scripts.retention.cleanup"):
+            self.inst.service.start.side_effect = [RuntimeError("health"), None, None]
+            with self.assertRaisesRegex(RuntimeError, "health"):
+                self.inst.maintain("upgrade", self.new)
+            self.assertEqual(releases.read(marker), old)
+            self.assert_original()
+            self.inst.maintain("upgrade", self.new)
+            self.assertEqual(self.inst.current(), self.new)
+            self.assertEqual(Workspace(self.data).store.id, old["vault"])
+            self.assertEqual(len(list(self.inst.backups.glob("migration-*"))), 2)
+            with self.assertRaisesRegex(RuntimeError, "迁移前备份"):
+                self.inst.maintain("rollback", self.old)
+
     def test_failed_health_restores_program_and_state(self):
         self.inst.service.start.side_effect = [RuntimeError("health"), None]
         with patch.object(self.inst, "snapshot"), patch("scripts.releases.probe"), self.assertRaisesRegex(
@@ -88,7 +123,7 @@ class Operations(unittest.TestCase):
         self.assert_original()
 
     def test_probe_invalid_input_cannot_edit_backup(self):
-        # The copy has no ID. An invalid second document must abort the entire batch.
+        # The copy has no ID. A bad file is quarantined on the disposable probe only.
         (self.ws.folder / "broken.md").write_text("---\nid: not-an-id\n---\n", encoding="utf8")
         backup = self.base / "saved"
         copy_workspace(self.data, backup)
@@ -102,9 +137,10 @@ class Operations(unittest.TestCase):
         from thoughtflow.workspace.web import make_server
         with patch.object(self.inst, "snapshot", return_value=backup), \
                 patch("scripts.probe.make_server", side_effect=lambda ws, port: make_server(ws, port, dist)), \
-                patch("scripts.releases.probe", side_effect=try_copy), self.assertRaises(Error):
+                patch("scripts.releases.probe", side_effect=try_copy):
             self.inst.maintain("upgrade", self.new)
-        self.assert_original()
+        self.assertEqual(self.inst.current(), self.new)
+        self.assertEqual(self.note.read_bytes(), b"before\n")
         self.assertEqual((backup / "knowledge" / self.note.name).read_bytes(), b"before\n")
         self.assertFalse(list(self.base.glob(".probe-*")))
 

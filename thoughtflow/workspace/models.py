@@ -61,3 +61,20 @@ def complete(profile, key, system, data):
         raise Error(f"模型接口返回 HTTP {exc.code}，请检查地址、密钥或模型名称", 502) from None
     except (OSError, TypeError, KeyError, IndexError, ValueError, RecursionError):
         raise Error("无法连接模型或回复格式异常，请检查接口", 502) from None
+
+
+def object_reply(text):
+    """Accept plain JSON and the single fenced block common in chat APIs."""
+    try:
+        clean = text.strip()
+        if clean.startswith("```") and clean.endswith("```"):
+            clean = clean[3:-3].strip()
+            if clean[:4].lower() == "json":
+                clean = clean[4:].lstrip()
+        data = json.loads(clean)
+        check(isinstance(data, dict), "模型需要返回 JSON 对象", 502)
+        # Escaped unpaired surrogates must not poison the UTF-8 history/cache.
+        dumps(data).encode()
+        return data
+    except (AttributeError, ValueError, TypeError, RecursionError, OverflowError):
+        raise Error("模型回复格式无效，未采用", 502) from None

@@ -21,7 +21,7 @@ class DistributionTests(unittest.TestCase):
             create_demo(root)
             ws = Workspace(root)
             app = WorkspaceApp(ws)
-            app._scan(None)
+            app.refresh()
             app.mentor.state["schedule"]["due"] = "2027-01-01T20:00:00+08:00"
             app.mentor.commit()
             pending = ws.folder / "离线笔记.md"
@@ -40,7 +40,7 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(copied.store.id, ws.store.id)
             self.assertIsNone(WorkspaceApp(copied).mentor.state["schedule"]["due"])
             self.assertEqual(copied.scan()["written_ids"], 1)
-            self.assertEqual(copied.store.verify()["revisions"], 20)
+            self.assertEqual(len(copied.notes), 20)
 
     def test_copy_rejects_nested_vault(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,5 +57,5 @@ class DistributionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             prefix = ["--root", tmp, "workspace"]
             self.assertEqual(json.loads(run(*prefix, "demo"))["notes"], 19)
-            self.assertEqual(json.loads(run(*prefix, "check"))["revisions"], 19)
+            self.assertEqual(json.loads(run(*prefix, "check"))["notes"], 19)
             self.assertEqual(json.loads(run(*prefix, "scan"))["written_ids"], 0)

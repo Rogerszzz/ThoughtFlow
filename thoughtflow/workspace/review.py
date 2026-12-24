@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS drafts (
     state TEXT NOT NULL DEFAULT 'pending', payload TEXT NOT NULL, decided TEXT, comment TEXT, result TEXT,
     UNIQUE(client,request_id));
 CREATE INDEX IF NOT EXISTS queue ON drafts(state,created);
+CREATE TABLE IF NOT EXISTS requests (
+    client TEXT, number TEXT, draft TEXT NOT NULL, PRIMARY KEY(client,number));
+INSERT OR IGNORE INTO requests SELECT client,request_id,id FROM drafts WHERE request_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS writes (
+    draft TEXT PRIMARY KEY, operation TEXT UNIQUE, target TEXT, path TEXT,
+    before_sha TEXT, after_sha TEXT, comment TEXT);
 CREATE TABLE IF NOT EXISTS memory (
     key TEXT PRIMARY KEY, rev INTEGER NOT NULL, body TEXT NOT NULL, updated TEXT NOT NULL);
 """
@@ -104,16 +110,15 @@ class Reviews:
     def find_similar(self, path):
         title = Path(path).stem
         key = links.key(title)
-        exact = [dict(id=n["id"], path=n["path"], rev=n["rev"]) for n in self.app.data["nodes"]
-                 if links.key(Path(n["path"]).name) == key]
+        exact = [self.app.brief(self.ws.entry(oid)["node"])
+                 for oid in sorted(self.ws.current[1].get(key, ()))[:5]]
         ids = {n["id"] for n in exact}
         hits = self.ws.search(title[:150], limit=5)
         return (exact + [dict(id=h["id"], path=h["path"], rev=h["rev"])
                          for h in hits if h["id"] not in ids])[:5]
 
     def link_text(self, note, target_ids):
-        node = next(n for n in self.app.data["nodes"] if n["id"] == note["id"])
-        already = {item["target"] for item in node["links"]}
+        already = {item["target"] for item in note["links"]}
         check(note["id"] not in target_ids and not already.intersection(target_ids),
               "请排除自身和已有引用")
         targets = []
@@ -133,7 +138,8 @@ class Reviews:
         fingerprint = digest(dumps([kind, args]).encode())
         with self.connection() as db:
             if request:
-                prior = db.execute("SELECT * FROM drafts WHERE client=? AND request_id=?",
+                prior = db.execute("SELECT d.* FROM drafts d JOIN requests r ON r.draft=d.id "
+                                   "WHERE r.client=? AND r.number=?",
                                    (client["id"], request)).fetchone()
                 if prior:
                     check(prior["fingerprint"] == fingerprint, "同一 request_id 已用于其他内容", 409)
@@ -141,6 +147,8 @@ class Reviews:
             prior = db.execute("SELECT id FROM drafts WHERE client=? AND state='pending' AND fingerprint=?",
                                (client["id"], fingerprint)).fetchone()
             if prior:
+                if request:
+                    db.execute("INSERT INTO requests VALUES(?,?,?)", (client["id"], request, prior[0]))
                 return dict(draft_id=prior[0], state="pending", reused=True)
             check(self.pending < 500, "待审核队列已满，请先处理草稿", 409)
             if "content" in args:
@@ -151,9 +159,9 @@ class Reviews:
                 files.new_path(path)
                 title = Path(path).stem
                 similar = self.find_similar(path)
-                conflict = next((n for n in self.app.data["nodes"] if links.key(n["path"]) == links.key(path)), None)
+                conflict = next(iter(self.ws.current[0].get(links.key(path), ())), None)
                 if conflict:
-                    raise Error(f"目标已有笔记，请 read_note 后使用 propose_update · {conflict['id']}", 409)
+                    raise Error(f"目标已有笔记，请 read_note 后使用 propose_update · {conflict}", 409)
                 for row in db.execute("SELECT payload FROM drafts WHERE kind='note' AND state='pending'"):
                     check(links.key(json.loads(row[0])["path"]) != links.key(path), "此路径已有待审核新建建议", 409)
             elif kind == "memory":
@@ -178,6 +186,8 @@ class Reviews:
             db.execute("INSERT INTO drafts(id,kind,title,source,client,request_id,fingerprint,created,payload)"
                        " VALUES(?,?,?,?,?,?,?,?,?)", (draft_id, kind, title, client["name"], client["id"],
                                                        request, fingerprint, now(), dumps(args)))
+            if request:
+                db.execute("INSERT INTO requests VALUES(?,?,?)", (client["id"], request, draft_id))
         self.changed()
         return dict(draft_id=draft_id, state="pending", similar=similar,
                     message="已提交到「草稿审核」。尚未收录，只有用户可以批准。")
@@ -218,7 +228,7 @@ class Reviews:
             if current:
                 before, rev = current[0]["body"], current[0]["rev"]
         elif target:
-            doc = self.ws.read_note(field(target, 40))
+            doc = self.ws.read_note(field(target, 40), latest=True)
             path, before, rev = doc["path"], doc["body"], doc["rev"]
             if kind == "links":
                 content = self.link_text(doc, args["target_ids"])
@@ -235,6 +245,47 @@ class Reviews:
         return dict(info, before=before, after=content, target=target, path=path, rev=rev,
                     ticket=ticket, stale=stale)
 
+    @staticmethod
+    def receipt(write, note):
+        return dict(id=write["target"], path=note["path"], rev=note["rev"],
+                    operation=write["operation"], before_sha=write["before_sha"],
+                    after_sha=write["after_sha"])
+
+    def recover(self, draft=None):
+        """An interrupted approval may only finish the exact bytes previously approved."""
+        completed = {}
+        with self.connection() as db:
+            rows = db.execute("SELECT * FROM writes WHERE ? IS NULL OR draft=?", (draft, draft)).fetchall()
+            for write in rows:
+                target = write["target"]
+                current = self.ws.notes.get(target)
+                path = current["path"] if current else write["path"]
+                try:
+                    stamp, item = self.ws.disk(path, target)
+                except (Error, OSError):
+                    # A missing path might be a completed write followed by an external move.
+                    # Never forget that intent until a complete sync has looked for its ID.
+                    if (draft is None and not self.ws.errors and current is None and
+                            write["before_sha"] is None and not (self.ws.folder / path).exists()):
+                        db.execute("DELETE FROM writes WHERE draft=?", (write["draft"],))
+                    continue
+                if item.id == target and item.sha == write["after_sha"]:
+                    if path in self.ws.errors:
+                        continue
+                    if not current or current["node"]["sha"] != item.sha:
+                        self.ws._index_one(path, stamp, item)
+                    result = self.receipt(write, self.ws.entry(target)["node"])
+                    db.execute("UPDATE drafts SET state='approved',comment=?,decided=?,result=? "
+                               "WHERE id=? AND state='pending'",
+                               (write["comment"], now(), dumps(result), write["draft"]))
+                    completed[write["draft"]] = result
+                elif item.sha != write["before_sha"]:
+                    continue
+                db.execute("DELETE FROM writes WHERE draft=?", (write["draft"],))
+        if completed:
+            self.changed()
+        return completed
+
     def call(self, action, p):
         if action == "list":
             return self.listing(p)
@@ -248,8 +299,12 @@ class Reviews:
                 check(changed.rowcount, "记忆已更新，请重新核对", 409)
             self.changed()
             return {}
+        draft = field(p.get("id"), 40)
+        recovered = self.recover(draft)
+        if action == "approve" and draft in recovered:
+            return dict(state="approved", result=recovered[draft])
         with self.connection() as db:
-            row = db.execute("SELECT * FROM drafts WHERE id=?", (field(p.get("id"), 40),)).fetchone()
+            row = db.execute("SELECT * FROM drafts WHERE id=?", (draft,)).fetchone()
             check(row, "草稿不存在", 404)
             if action == "detail":
                 try:
@@ -263,7 +318,8 @@ class Reviews:
             result = None
             if action == "approve":
                 check(self.app.synced is not None and not self.app.last_error, "请先修复工作区同步错误", 409)
-                check(files.inventory(self.ws.folder) == self.ws.indexed_stamps, "文件有变化，请刷新后核对", 409)
+                check(not db.execute("SELECT 1 FROM writes WHERE draft=?", (draft,)).fetchone(),
+                      "上次写入后文件再次变化，请人工核对并同步，勿重复追加", 409)
                 preview = self.detail(row, p.get("merge_id"))
                 check(p.get("ticket") == preview["ticket"], "预览已过期，请重新核对最新内容", 409)
                 check(not preview["stale"] or p.get("confirmed") is True, "请先核对原文变化", 409)
@@ -279,17 +335,26 @@ class Reviews:
                     db.execute("INSERT OR REPLACE INTO memory VALUES(?,?,?,?)", (key, rev, body, now()))
                     result = dict(key=key, rev=rev, body=body)
                 else:
-                    if preview["target"]:
-                        if kind == "links":
-                            self.ws.check_links(preview["target"], body, preview["proposal"]["target_ids"])
-                        result = self.ws.save_note(preview["target"], base=preview["rev"], body=body)
-                    else:
-                        result = self.ws.create_note(p.get("path", preview["path"]), body)
-                    self.app._publish()
+                    if kind == "links":
+                        self.ws.check_links(preview["target"], body, preview["proposal"]["target_ids"])
+                    plan = self.ws.plan(preview["target"], p.get("path", preview["path"]), body, preview["rev"])
+                    db.execute("INSERT INTO writes VALUES(?,?,?,?,?,?,?)",
+                               (draft, uid("op"), plan.id, plan.path, plan.before, digest(plan.data), comment))
+                    db.commit()  # Intent is durable before the file is created or replaced.
+                    write = db.execute("SELECT * FROM writes WHERE draft=?", (draft,)).fetchone()
+                    try:
+                        note = self.ws.apply(plan)
+                    except Error as exc:
+                        if isinstance(exc.__cause__, FileExistsError) and not plan.stamp:
+                            db.execute("DELETE FROM writes WHERE draft=?", (draft,))
+                            db.commit()  # Exclusive creation failed before any file was written.
+                        raise
+                    result = self.receipt(write, note)
                 state = "approved"
             else:
                 check(action == "reject", "未知审核操作", 404)
                 state = "rejected"
+            db.execute("DELETE FROM writes WHERE draft=?", (draft,))
             db.execute("UPDATE drafts SET state=?,comment=?,decided=?,result=? WHERE id=?",
                        (state, comment, now(), dumps(result) if result else None, row["id"]))
         self.changed()

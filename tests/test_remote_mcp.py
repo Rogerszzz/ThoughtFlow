@@ -111,7 +111,7 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.rpc(local)[0], 401)
             status, _, raw = self.rpc(both["token"])
             self.assertEqual(status, 200)
-            self.assertEqual(len(json.loads(raw)["result"]["tools"]), 4)
+            self.assertEqual(len(json.loads(raw)["result"]["tools"]), 5)
             status, headers, _ = self.rpc(both["token"], "tools/call", name="get_memory")
             self.assertEqual(status, 403)
             self.assertIn('scope="memory"', headers["WWW-Authenticate"])
@@ -157,7 +157,7 @@ class RemoteTests(unittest.TestCase):
             reply = json.loads(body)
             self.assertEqual(reply["scope"], "notes submit")
             token = reply["access_token"]
-            self.assertEqual(len(json.loads(self.rpc(token)[2])["result"]["tools"]), 7)
+            self.assertEqual(len(json.loads(self.rpc(token)[2])["result"]["tools"]), 8)
             with self.assertRaises(Error):
                 self.app.gateway.client(token)  # Remote access token cannot be used on the workbench port.
             _, _, data = self.rpc(token, "tools/call", name_of_tool="unknown")

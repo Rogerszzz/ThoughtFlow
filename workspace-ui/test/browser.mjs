@@ -1,4 +1,5 @@
 // Run from workspace-ui after npm run build. Uses only a disposable local vault.
+import { exerciseGraph, exerciseCatalog } from './graph.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
 import { chromium } from 'playwright'
@@ -89,7 +90,12 @@ try {
   assert.equal(await inside('.point').count(), 0)
   await writeFile(a, initial)
   await writeFile(b, '## 实例\n\n机械振动')
+  await click('同步目录')
   await wait('.net .point')
+  assert.equal(await inside('.net line').count(), 0)
+  await wait('.map-status.stale')
+  await click('立即刷新图谱')
+  await wait('.net line')
   assert.equal(await inside('.point').count(), 2)
   assert.equal(await inside('.net line').count(), 1)
   await click('放大')
@@ -132,7 +138,9 @@ try {
   assert.equal(await inside('.pct').innerText(), '125%')
   await mkdir(join(folder, '动力学'))
   await rename(b, join(folder, '动力学', '整形技术.md'))
+  await click('立即刷新图谱')
   await wait('.point[aria-label="动力学/整形技术.md"]')
+  await wait('.map-status:not(.stale)')
   assert.equal(await inside('.net line').count(), 1)
   await wait('.reading [title="动力学/整形技术.md"]')
   await point.locator('.dot').click()
@@ -181,6 +189,9 @@ try {
   assert.match(await inside('#source').inputValue(), /\$\$\nv\(t\)=2t\n\$\$/)
   await click('保存到文件')
   await wait('.paper h1:text-is("观测")')
+  await wait('.paper a.internal')
+  await wait('.related [title="动力学/整形技术.md"]')
+  assert.equal(await inside('.mini .net line').count(), 0)
   const saved = await readFile(newFile, 'utf8')
   assert.match(saved, /^---\nid: nt_[a-f0-9]{32}\n---\n/)
   assert.ok(saved.includes('[[整形技术]]'))
@@ -221,11 +232,18 @@ try {
   await inside('[name=base]').fill(base)
   await inside('[name=model]').fill('demo')
   await click('保存并使用')
+  await p.getByRole('button', { name: '立即分析' }).waitFor()
+  await exerciseGraph(p, folder)
+  await click('AI 导师')
   await click('立即分析')
+  assert.equal(await inside('#allow-text').isChecked(), false)
+  await inside('#allow-text').check()
   await click('发送并分析')
   await wait('.reports .advice')
-  assert.match(await inside('.reports .advice').innerText(), /演示建议/)
+  assert.match(await inside('.reports .advice').first().innerText(), /演示建议/)
+  assert.match(await inside('.reports').innerText(), /读取 [1-3] 篇全文/)
   await click('设置')
+  assert.equal(await inside('#allow-text').isChecked(), false)
   await inside('#when').fill('19:35')
   await click('确认启用')
   await p.getByText('每天 19:35 · 北京时间').waitFor()
@@ -252,6 +270,7 @@ try {
   assert.equal(await disk(), external + '\r\n保留网页草稿')
   await exerciseReviews(p, url, folder)
   await exerciseRemote(p, url)
+  await exerciseCatalog(p, folder)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'

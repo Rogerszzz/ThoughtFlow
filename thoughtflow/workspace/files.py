@@ -73,7 +73,7 @@ def _header_id(source: str) -> str | None:
     return note_id
 
 
-def parse(raw: bytes) -> Note:
+def parse(raw: bytes, pending_id=None) -> Note:
     """Plan a minimal ID insertion. The original digest is the write precondition."""
     check(len(raw) <= MAX_BYTES, "笔记超过 16 MiB")
     try:
@@ -94,12 +94,12 @@ def parse(raw: bytes) -> Note:
         prefix = bom + text[:closing.end()]
         if note_id:
             return Note(note_id, prefix, body, digest(raw), False)
-        note_id = uid("nt")
+        note_id = pending_id or uid("nt")
         header = "id: " + note_id + eol + text[opening.end():closing.start()]
         check(_header_id(header) == note_id, "无法在保留原文件头的同时补充 id")
         prefix = bom + text[:opening.end()] + header + closing.group()
     else:
-        note_id = uid("nt")
+        note_id = pending_id or uid("nt")
         body = text
         prefix = bom + "---" + eol + "id: " + note_id + eol + "---" + eol
     check(len((prefix + body).encode("utf-8")) <= MAX_BYTES, "补充 id 后笔记将超过 16 MiB")
@@ -116,7 +116,12 @@ def stamp_of(info: os.stat_result) -> tuple:
             info.st_ctime_ns, info.st_mode, info.st_nlink)
 
 
-def inventory(folder: Path, directories=None) -> dict[str, tuple]:
+def attributes(path):
+    # Windows DirEntry.stat() may omit the file index, volume and link count.
+    return os.stat(path, follow_symlinks=False)
+
+
+def inventory(folder: Path, directories=None, errors=None) -> dict[str, tuple]:
     """A failed traversal must not be interpreted as a mass deletion."""
     result = {}
     check(not _redirected(folder.lstat()) and folder.is_dir(), "工作目录无效或为链接")
@@ -129,7 +134,13 @@ def inventory(folder: Path, directories=None) -> dict[str, tuple]:
             for entry in entries:
                 if entry.name.startswith("."):
                     continue
-                info = entry.stat(follow_symlinks=False)
+                try:
+                    info = attributes(entry.path)
+                except PermissionError as exc:
+                    if errors is None or not entry.name.lower().endswith(".md") or entry.is_dir(follow_symlinks=False):
+                        raise
+                    errors[Path(entry.path).relative_to(folder).as_posix()] = str(exc)
+                    continue
                 if _redirected(info):
                     continue
                 if stat.S_ISDIR(info.st_mode):
@@ -140,7 +151,10 @@ def inventory(folder: Path, directories=None) -> dict[str, tuple]:
                 elif (stat.S_ISREG(info.st_mode) and entry.name.lower().endswith(".md")
                       and not ARCHIVE.fullmatch(entry.name)):
                     path = Path(entry.path).relative_to(folder).as_posix()
-                    check(info.st_nlink == 1, f"{path} 存在硬链接，已停止扫描")
+                    if errors is not None and (info.st_nlink != 1 or not info.st_mode & 0o444):
+                        errors[path] = "存在硬链接" if info.st_nlink != 1 else "没有读取权限"
+                        continue
+                    check(info.st_nlink == 1, f"{path} 存在硬链接")
                     result[path] = stamp_of(info)
     return result
 
@@ -188,7 +202,7 @@ def checked_path(folder: Path, relative: str) -> Path:
     path = folder / relative
     check(path.is_relative_to(folder) and path.resolve(strict=True) == path
           and ".." not in path.parts, "笔记路径越界或包含链接")
-    info = path.lstat()
+    info = attributes(path)
     check(stat.S_ISREG(info.st_mode) and not _redirected(info) and info.st_nlink == 1,
           "只支持工作目录内的普通文件")
     return path
@@ -219,7 +233,7 @@ def replace(folder: Path, relative: str, stamp: tuple, expected: str, data: byte
             os.fsync(stream.fileno())
         os.chmod(tmp, permissions & 0o777)
         check(digest(read(folder, relative, stamp)) == expected, "磁盘内容已变化，拒绝覆盖", 409)
-        check(stamp_of(path.lstat()) == stamp, "写入前笔记已变化，拒绝覆盖", 409)
+        check(stamp_of(attributes(path)) == stamp, "写入前笔记已变化，拒绝覆盖", 409)
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)

@@ -1,6 +1,6 @@
 import './review.css'
 import { remoteSettings } from './remote.js'
-import { $, api, esc, icon, popup, toast } from './ui.js'
+import { $, api, revisionLabel, esc, icon, popup, toast } from './ui.js'
 import { renderMarkdown } from './markdown.js'
 import { diff } from './editor.js'
 
@@ -65,7 +65,7 @@ async function access() {
       )
       .join('')}</div>
     ${remote.enabled ? `<label class="check"><input type="checkbox" name="remote" autocomplete="off">同时允许从远程 MCP 地址使用此令牌</label>` : ''}
-    <small>读取笔记会开放全库正文。开启记忆权限后，客户端可以读取全部已确认记忆。提交草稿只适用于勾选的类别。</small>
+    <small>读取笔记会开放全库正文、图谱概览、关联来源和推断理由。开启记忆权限后，客户端可以读取全部已确认记忆。提交草稿只适用于勾选的类别。</small>
     <div class="foot"><button class="primary" type="submit">生成令牌</button></div></form>`,
     false
   )
@@ -191,9 +191,9 @@ export function reviewDesk(sync, redraw) {
       show(
         states[d.state] + ' · ' + date(d.decided),
         intro +
-          `<h3>${r ? '收录内容' : '原始建议'}</h3><p class="muted">${esc(r?.path || a.path)}${r ? ' · 版本 ' + r.rev : ''}</p>
+          `<h3>${r?.body != null ? '收录内容' : '原始建议'}</h3><p class="muted">${esc(r?.path || a.path)}${r ? ' · 修订 ' + revisionLabel(r.rev) : ''}</p>
         <div class="prose">${renderMarkdown(r?.body ?? a.content)}</div>
-        ${r ? `<details><summary>查看原始建议</summary><div class="prose">${renderMarkdown(a.content)}</div></details>` : ''}
+        ${r?.body != null ? `<details><summary>查看原始建议</summary><div class="prose">${renderMarkdown(a.content)}</div></details>` : ''}
         ${r?.id && model.byId.has(r.id) ? `<button data-note="${r.id}" class="primary">打开当前笔记 ${icon('ArrowUpRight')}</button>` : ''}`
       )
       return
@@ -203,7 +203,7 @@ export function reviewDesk(sync, redraw) {
     const location =
       isNew && !merge_id
         ? `<label>保存路径<input id="rv-path" required value="${esc(prior.path || a.path)}" autocomplete="off"></label>`
-        : `<p class="rv-location">${esc(memory ? '个人记忆 · ' + d.title : d.path || a.path)}${d.rev ? ' · 当前版本 ' + d.rev : ''}</p>`
+        : `<p class="rv-location">${esc(memory ? '个人记忆 · ' + d.title : d.path || a.path)}${d.rev ? ' · 当前修订 ' + revisionLabel(d.rev) : ''}</p>`
     const merge = isNew
       ? `<details id="rv-merge" ${merge_id || d.similar?.length ? 'open' : ''}><summary>${merge_id ? '将内容补充到现有笔记' : '合并到已有笔记' + (d.similar?.length ? ' · 找到相近主题' : '')}</summary>
       ${merge_id ? '<button class="plain" id="rv-new">改为新建笔记</button>' : ''}

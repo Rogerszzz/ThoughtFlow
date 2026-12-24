@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from thoughtflow.store import Error
 
@@ -101,7 +102,7 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(request(path="/v2/review/list", extra={"Origin": "http://" + server.host,
                                                                "X-ThoughtFlow": "local"})[0], 403)
         self.assertEqual({t["name"] for t in request()[1]["result"]["tools"]},
-                         {"read_note", "search_notes", "list_directories", "get_related_notes"})
+                         {"read_note", "search_notes", "list_directories", "get_graph_overview", "get_related_notes"})
         for name in ("propose_update", "get_memory", "review/approve", "review/list", "access/issue"):
             self.assertTrue(request("tools/call", dict(name=name))[1]["result"]["isError"])
         self.assertEqual(request("tools/call", dict(name="propose_note"), notify=True,
@@ -167,7 +168,7 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(self.app.call("state", {})["pending"], 0)
 
     def test_mcp_stale_previews_and_external_edit(self):
-        update = self.tool("propose_update", note_id=self.oid, base_rev=1, content="拟替换", mode="replace")
+        update = self.tool("propose_update", note_id=self.oid, base_rev=self.ws.read_note(self.oid)["rev"], content="拟替换", mode="replace")
         first = self.preview(update)
         self.a.write_bytes(self.a.read_bytes()+"外部修改".encode())
         with self.assertRaises(Error):
@@ -181,11 +182,11 @@ class MCPTests(unittest.TestCase):
         with self.assertRaises(Error):
             self.decide(current)
         final = self.decide(current, confirmed=True, body=current["before"] + "\n修改后")
-        self.assertTrue(final["body"].endswith("外部修改\n修改后"))
-        self.assertEqual(final["rev"], 3)
+        self.assertTrue(self.ws.read_note(final["id"])["body"].endswith("外部修改\n修改后"))
+        self.assertNotEqual(final["rev"], current["rev"])
 
     def test_mcp_links_revalidate_and_reject(self):
-        proposal = self.tool("propose_links", note_id=self.oid, base_rev=1, target_ids=[self.other])
+        proposal = self.tool("propose_links", note_id=self.oid, base_rev=self.ws.read_note(self.oid)["rev"], target_ids=[self.other])
         d = self.preview(proposal)
         self.assertFalse(self.app.data["edges"])
         preview = self.review("references", path="示例/新笔记.md", body="[模态](../系统模态.md)")
@@ -201,12 +202,16 @@ class MCPTests(unittest.TestCase):
             self.decide(d, confirmed=True, body="链接删了")
         self.decide(d, confirmed=True)
         self.assertIn("[[/新模态|新模态]]", self.a.read_text(encoding="utf8"))
+        self.assertTrue(self.tool("get_graph_overview")["stale"])
+        self.app.call("graph/start", {})
+        self.app.graph.worker.join(10)
+        self.assertEqual(self.tool("get_graph_overview")["markdown"], 1)
         self.assertEqual(self.tool("get_related_notes", note_id=self.other)["items"][0]["direction"], "incoming")
         self.assertEqual(self.tool("get_related_notes", note_id=self.oid)["items"][0]["direction"], "outgoing")
         for target in (self.oid, self.other):
             with self.assertRaises(Error):
-                self.tool("propose_links", note_id=self.oid, base_rev=2, target_ids=[target])
-        draft = self.tool("propose_update", note_id=self.oid, base_rev=2, content="不要")
+                self.tool("propose_links", note_id=self.oid, base_rev=self.ws.read_note(self.oid)["rev"], target_ids=[target])
+        draft = self.tool("propose_update", note_id=self.oid, base_rev=self.ws.read_note(self.oid)["rev"], content="不要")
         self.a.unlink()
         self.rescan()
         self.assertIn("blocked", self.preview(draft))
@@ -255,7 +260,7 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(self.review("list", state="approved")["counts"]["approved"], 1)
         self.assertFalse((self.ws.folder / "原建议.md").exists())
         note = self.preview(draft)["result"]
-        self.assertEqual(note["rev"], 1)
+        self.assertGreater(note["rev"], 0)
         self.assertEqual(self.tool("read_note", note_id=note["id"])["content"], "新笔记")
 
     def test_mcp_demo_four_drafts(self):
@@ -273,8 +278,89 @@ class MCPTests(unittest.TestCase):
             detail = app.call("review/detail", dict(id=row["id"]))
             app.call("review/approve", dict(id=row["id"], ticket=detail["ticket"]))
         self.assertEqual(len(app.data["nodes"]), 20)
+        self.assertEqual(len(app.data["edges"]), 29)
+        app.call("graph/start", {})
+        app.graph.worker.join(10)
         self.assertEqual(len(app.data["edges"]), 31)
         self.assertEqual(app.reviews.pending, 0)
         self.assertEqual(len(app.reviews.memory()), 1)
         self.assertEqual([d["state"] for d in app.call("access/demo", {})], ["approved"] * 4)
         self.assertEqual(app.reviews.pending, 0)
+
+    def test_request_alias_replay_after_rejection(self):
+        args = dict(path="候选.md", content="同一建议")
+        a = self.tool("propose_note", **args, request_id="first")
+        b = self.tool("propose_note", **args, request_id="second")
+        self.assertEqual(a["draft_id"], b["draft_id"])
+        self.review("reject", id=a["draft_id"])
+        retry = self.tool("propose_note", **args, request_id="second")
+        self.assertEqual(retry["state"], "rejected")
+        self.assertEqual(retry["draft_id"], a["draft_id"])
+        with self.assertRaises(Error):
+            self.tool("propose_note", path=args["path"], content="别的内容", request_id="second")
+        self.assertEqual(self.app.reviews.pending, 0)
+
+    def test_interrupted_approval_retry_and_restart(self):
+        rev = self.ws.read_note(self.oid)["rev"]
+        update = self.tool("propose_update", note_id=self.oid, base_rev=rev, content="只追加一次")
+        d = self.preview(update)
+        self.b.write_bytes(b"\xff")
+        with patch("thoughtflow.workspace.files.inventory", side_effect=AssertionError("directory walk")):
+            with patch.object(self.ws, "_index_one", side_effect=OSError("power loss")), self.assertRaises(OSError):
+                self.decide(d)
+            after = self.a.read_bytes()
+            self.assertEqual(self.app.reviews.pending, 1)
+            result = self.decide(d)
+            self.assertEqual(self.a.read_bytes(), after)
+            self.assertNotEqual(result["before_sha"], result["after_sha"])
+            self.assertNotIn("body", result)
+            self.assertTrue(self.ws.search("只追加一次"))
+        new = self.tool("propose_note", path="唯一.md", content="新建内容")
+        detail = self.preview(new)
+        with patch.object(self.app.reviews, "receipt", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            self.decide(detail)
+        before = (self.ws.folder / "唯一.md").read_bytes()
+        restart = WorkspaceApp(Workspace(self.root))
+        restart.refresh()
+        state = restart.call("review/detail", dict(id=new["draft_id"]))
+        self.assertEqual(state["state"], "approved")
+        self.assertEqual(restart.reviews.pending, 0)
+        self.assertEqual((self.ws.folder / "唯一.md").read_bytes(), before)
+        self.assertEqual(len(restart.ws.errors), 1)
+        self.assertTrue(restart.ws.search("新建内容"))
+
+    def test_interruption_followed_by_external_change_is_blocked(self):
+        draft = self.tool("propose_update", note_id=self.oid, base_rev=self.ws.read_note(self.oid)["rev"],
+                          content="approval")
+        d = self.preview(draft)
+        with patch.object(self.app.reviews, "receipt", side_effect=OSError("interrupt")), self.assertRaises(OSError):
+            self.decide(d)
+        self.a.write_bytes(self.a.read_bytes() + b" external")
+        with self.assertRaisesRegex(Error, "人工核对"):
+            self.decide(d)
+        self.assertEqual(self.a.read_bytes().count(b"approval"), 1)
+
+    def test_mcp_graph_kinds_and_permissions(self):
+        self.app.data["edges"] = [dict(source=self.oid, target=self.other, kind="ai", reason="立足模态")]
+        self.assertEqual(self.tool("get_graph_overview")["ai"], 1)
+        row = self.tool("get_related_notes", note_id=self.other)["items"][0]
+        self.assertEqual((row["direction"], row["kind"], row["reason"]), ("related", "ai", "立足模态"))
+        with self.assertRaises(Error):
+            self.app.gateway.call_tool(dict(scopes=["memory"]), "get_graph_overview", {})
+
+    def test_interrupted_new_file_move_and_existing_destination(self):
+        draft = self.tool("propose_note", path="待移动.md", content="不重复创建")
+        detail = self.preview(draft)
+        dest = self.ws.folder / "待移动.md"
+        dest.write_bytes(b"outside")
+        with self.assertRaises(Error):
+            self.decide(detail)
+        with patch.object(self.app.reviews, "receipt", side_effect=OSError("interrupt")), self.assertRaises(OSError):
+            self.decide(detail, path="换名.md")
+        self.assertEqual(dest.read_bytes(), b"outside")
+        moved = (self.ws.folder / "换名.md").rename(self.ws.folder / "外部移动.md")
+        with self.assertRaisesRegex(Error, "人工核对"):
+            self.decide(detail, path="换名.md")
+        self.app.refresh()
+        self.assertEqual(self.preview(draft)["result"]["path"], moved.name)
+        self.assertFalse((self.ws.folder / "换名.md").exists())

@@ -1,6 +1,6 @@
 import { diffLines } from 'diff'
 import katex from 'katex'
-import { $, api, btn, esc, icon, popup } from './ui.js'
+import { $, api, revisionLabel, btn, esc, icon, popup } from './ui.js'
 import { renderMarkdown } from './markdown.js'
 import { titleOf, wikiName } from './model.js'
 import { keepUnchanged } from './changes.js'
@@ -89,7 +89,6 @@ export function openEditor(doc, model, done, updateIndex) {
   const source = $('source'),
     host = $('vhost')
   const button = (id) => dialog.querySelector(`[data-action="${id}"]`)
-  const view = () => note.model.byId.get(doc.id)
   source.value = doc.body
   const value = () =>
     mode === 'ir' && ready
@@ -109,7 +108,7 @@ export function openEditor(doc, model, done, updateIndex) {
     if (mode === 'source') {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        if (active === note) $('preview').innerHTML = renderMarkdown(source.value, view())
+        if (active === note) $('preview').innerHTML = renderMarkdown(source.value, doc)
       }, 110)
     }
   }
@@ -367,7 +366,7 @@ export function openEditor(doc, model, done, updateIndex) {
   function merge(disk, body) {
     popup(
       '手动合并',
-      `<p>以磁盘版本 ${disk.rev} 为基础。编辑草稿，核对后带回编辑器。此处不会写入文件。</p>
+      `<p>以磁盘原文（修订 ${revisionLabel(disk.rev)}） 为基础。编辑草稿，核对后带回编辑器。此处不会写入文件。</p>
       <div class="merge"><label>磁盘原文<textarea id="disk" readonly></textarea></label>
       <label>我的草稿<textarea id="draft" spellcheck="false"></textarea></label></div>
       <div class="foot"><button data-action="close" class="plain">取消</button>
@@ -393,12 +392,11 @@ export function openEditor(doc, model, done, updateIndex) {
     warn(message + '。网页草稿已保留。')
     if (fresh) return
     try {
-      await api('refresh')
       const disk = await api('read', { id: doc.id })
       if (active !== note) return
       popup(
         '磁盘版本与网页草稿',
-        `<p>磁盘版本 ${disk.rev} · ${esc(disk.path)}。下方以红色标出磁盘原文，绿色标出你的草稿。请先保留草稿再重新编辑。</p>
+        `<p>磁盘原文 · 修订 ${revisionLabel(disk.rev)} · ${esc(disk.path)}。下方以红色标出磁盘原文，绿色标出你的草稿。请先保留草稿再重新编辑。</p>
         ${diff(disk.body, body)}<div class="foot"><button id="keep" class="plain">下载草稿</button>
         <button data-action="close" class="plain">继续编辑</button>
         <button id="merge" class="primary">手动合并</button></div>`,

@@ -76,6 +76,9 @@ export const esc = (text) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
   )
+// This value guards concurrent edits. It is not a sequential version number.
+export const revisionLabel = (rev) =>
+  `<span title="修订标识 ${esc(rev)}">${esc(String(rev).slice(0, 8))}${String(rev).length > 8 ? '…' : ''}</span>`
 export const btn = (action, symbol, title, label = '', cls = 'plain') =>
   `<button class="${cls}" data-action="${action}" title="${title}" aria-label="${title}">${symbol ? icon(symbol) : ''}${label}</button>`
 

@@ -6,7 +6,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.copy_workspace import copy_workspace
-from scripts.releases import validate_data
+from scripts.releases import validate_data, LEGACY, MARKER, read
+from scripts.migrate_workspace import convert
 from thoughtflow.server import owner
 from thoughtflow.store import Error, check
 from thoughtflow.workspace.sync import Workspace
@@ -31,6 +32,8 @@ def probe(backup, vault):
         replica = Path(tmp) / "probe"
         copy_workspace(backup, replica)
         validate_data(replica, vault)
+        if read(replica / MARKER)["schema"] == LEGACY:
+            convert(replica)
         check_copy(replica)
 
 

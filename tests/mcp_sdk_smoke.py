@@ -20,12 +20,16 @@ async def exercise(reader, writer):
         hello = await client.initialize()
         assert hello.serverInfo.name == "thoughtflow"
         tools = await client.list_tools()
-        assert len(tools.tools) == 9
+        assert len(tools.tools) == 10
+        overview = await client.call_tool("get_graph_overview", {})
+        assert overview.structuredContent["markdown"] == 29 and not overview.structuredContent["stale"]
         found = await client.call_tool("search_notes", {"query": "输入整形"})
         assert not found.isError and found.structuredContent["items"]
         note_id = found.structuredContent["items"][0]["id"]
         read = await client.call_tool("read_note", {"note_id": note_id})
         assert read.structuredContent["rev"] > 0
+        related = await client.call_tool("get_related_notes", {"note_id": note_id})
+        assert all(edge["kind"] == "markdown" for edge in related.structuredContent["items"])
         missing = await client.call_tool("propose_update", {"note_id": note_id})
         assert missing.isError
 

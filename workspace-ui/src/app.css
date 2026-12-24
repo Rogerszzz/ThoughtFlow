@@ -306,6 +306,9 @@ nav small,
   box-shadow: 0 0 0 4px #ffe9d1;
 }
 .local button {
+  font-size: 12px;
+  padding-inline: 2px;
+  gap: 4px;
   margin-left: auto;
 }
 .local button svg {
@@ -420,12 +423,15 @@ main {
   width: 15px;
 }
 .map {
+  --ref: #2875d5;
+  --inferred: #dc7415;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 .map header {
-  padding: 20px 24px;
+  padding: 16px 24px;
+  flex-wrap: wrap;
   border-bottom: 1px solid #e9efed;
 }
 .map-heading {
@@ -477,9 +483,114 @@ main {
   cursor: pointer;
 }
 .net line {
-  stroke: #b1c8c3;
-  stroke-width: 1.5;
-  stroke-opacity: 0.85;
+  stroke: var(--ref);
+  stroke-width: 1.65;
+  stroke-opacity: 0.86;
+}
+.net line[data-kind='ai'] {
+  stroke: var(--inferred);
+  stroke-dasharray: 6 5;
+  stroke-width: 2;
+}
+.net .edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 13;
+  cursor: pointer;
+}
+.net [data-edge]:focus-visible {
+  outline: none;
+}
+.net [data-edge]:focus-visible line {
+  stroke-width: 3;
+}
+.map-tip.reason {
+  max-width: min(310px, 94%);
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.map-actions,
+.map-info,
+.relations,
+.list-pages {
+  display: flex;
+  align-items: center;
+}
+.map-info {
+  justify-content: space-between;
+  padding: 10px 17px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e9efed;
+  gap: 8px;
+}
+.map-actions {
+  gap: 8px;
+}
+.map-status {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.map-status.stale {
+  color: #945725;
+}
+.relations {
+  background: #f2f6f5;
+  border-radius: 9px;
+  padding: 3px;
+}
+.relations button {
+  font-size: 12px;
+  color: #57706b;
+  gap: 6px;
+  padding: 6px 9px;
+}
+.relations button[aria-pressed='true'] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #1230291a;
+}
+.relations i {
+  width: 22px;
+  border-top: 2px solid var(--ref);
+}
+.relations [data-kind='ai'] i {
+  border-top: 2px dashed var(--inferred);
+}
+.list-pages {
+  position: sticky;
+  top: 0;
+  background: white;
+  gap: 12px;
+  padding: 12px 0;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.list-pages button {
+  color: var(--brand);
+}
+.list-pages input {
+  width: 62px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 3px;
+  text-align: center;
+}
+#graph-form select {
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #d6e0dc;
+  border-radius: 9px;
+  background: white;
+}
+#graph-form h3 {
+  margin-bottom: 12px;
+}
+#graph-form .check,
+#allow-text {
+  line-height: 1.65;
 }
 .net line.active {
   stroke-width: 2.3;
@@ -595,6 +706,9 @@ main {
   top: 10px;
   color: #63756e;
   background: #f2f6f5;
+}
+.map.max .plane {
+  min-height: 300px;
 }
 .map.max {
   height: calc(100dvh - 74px - 2 * clamp(18px, 2vw, 34px));

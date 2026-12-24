@@ -209,7 +209,7 @@ def exercise(tmp, mgr):
         try:
             conn.request("POST", "/mcp", json.dumps(dict(jsonrpc="2.0", method="tools/list", id=1)), headers)
             reply = conn.getresponse()
-            assert reply.status == 200 and len(json.load(reply)["result"]["tools"]) == 4
+            assert reply.status == 200 and len(json.load(reply)["result"]["tools"]) == 5
         finally:
             conn.close()
 
