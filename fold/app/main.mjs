@@ -1,23 +1,29 @@
 import { escape as h, paragraph } from './ink.mjs'
-import { icon } from './icons.mjs'
+import { button, tool, stamp } from './ui.mjs'
+import { desk, timeline } from './desk.mjs'
+import { createRecall, questionOf, searchItems } from './recall.mjs'
+import { studySession } from './study.mjs'
+import { sourceActions } from './sources.mjs'
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const shell = $('#shell'), modal = $('#modal')
 const demo = location.pathname.startsWith('/demo')
 const scope = demo ? 'demo' : 'personal'
-const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, query:'', max:30, preview:false }
-const find = id => state.entries.find(x=>x.id===id)
-const date = (at) => {
-  const value = new Date(at)
-  return `${value.getMonth()+1} 月 ${value.getDate()} 日　星期${'日一二三四五六'[value.getDay()]}`
-}
+const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, filter:'', max:30, preview:false,
+  demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null }
+const find = id => state.recall.byId.get(id)
 let toastTimer
-function toast(message, error=false) {
-  const el = $('#toast')
+function toast(message, error=false, undo='') {
+  let el = $('#toast')
+  if(modal.open) {
+    if(!$('#notice',modal)) modal.insertAdjacentHTML('beforeend','<div id="notice" role="status"></div>')
+    el=$('#notice',modal)
+  }
   clearTimeout(toastTimer)
   el.className = error ? 'error show' : 'show'
   el.textContent = message
-  toastTimer = setTimeout(() => el.className='', error?6500:2600)
+  if(undo) el.insertAdjacentHTML('beforeend',button(undo,null,'撤销','undo'))
+  toastTimer = setTimeout(() => {el.className='';el.replaceChildren()}, error||undo?6500:2400)
 }
 async function api(action, data) {
   let response
@@ -33,15 +39,12 @@ async function api(action, data) {
   if(!response.ok) throw Object.assign(new Error(result.error), result)
   return result
 }
-function button(action, name, label, cls='flat', id='') {
-  return `<button type="button" data-action="${action}" data-id="${h(id)}" class="${cls}">${name?icon(name):''}${h(label)}</button>`
-}
-function tool(action, name, label, id='') {
-  return `<button type="button" class="tool" data-action="${action}" data-id="${h(id)}" title="${h(label)}" aria-label="${h(label)}">${icon(name)}</button>`
-}
 function dialog(title, content, cls='') {
+  $('#toast').className=''
   modal.className=cls
+  modal.setAttribute('aria-label',title)
   modal.innerHTML=`<div class="dialog-title"><h2>${h(title)}</h2>${tool('close','close','关闭')}</div>${content}`
+  modal.scrollTop=0
   if (!modal.open) modal.showModal()
 }
 function locate(item) {
@@ -49,72 +52,36 @@ function locate(item) {
   dialog(item?'磁盘原文':'本机资料库',`
     <p>${item?'请用 VS Code 打开以下文件。':'所有文字都保存在这台电脑上。备份时，请复制整个资料库目录。'}</p>
     <code class="filepath">${h(path)}</code>
-    <div class="actions">${button('copy-path','copy','复制路径','light',item?.id||'')}${button('refresh','retry','重新读取')}</div>
-    <p class="hint">随记按日期合并为 UTF-8 Markdown。请保留每条上方的时间和编号，在下方直接编辑正文。</p>`)
+    <div class="actions">${button('copy-path','copy','复制路径','light',item?.id||'')}${state.studying?'':button('refresh','retry','重新读取')}</div>
+    <p class="hint">随记按日期合并为 UTF-8 Markdown。请保留每条上方的时间和编号，在下方直接编辑正文。判断另存于「判断」目录。</p>`)
 }
-function navigation() {
-  return `<aside id="rail">
-    <div class="logo"><img src="/mark.svg" alt="" width="37" height="37"><strong>折页</strong></div>
-    <nav aria-label="主导航">
-      <button type="button" data-action="search" class="search">${icon('search')} 搜索 <kbd>Ctrl K</kbd></button>
-      ${button('journal','write','随手记','nav active')}
-    </nav>
-    <div class="rail-end">${button('locate','disk',demo?'虚构演示库':'本机资料库','nav')}</div>
-  </aside>`
-}
-function composer() {
-  return `<form id="compose">
-    <textarea id="entry" aria-label="随手记" rows="3" placeholder="此刻，你在想什么？" maxlength="40000" spellcheck="false">${h(state.draft)}</textarea>
-    <div id="preview" hidden></div>
-    <div class="composer-bar">
-      ${tool('formula','formula','插入公式')+tool('code','code','插入代码块')+tool('link','link','引用本地资料')+tool('preview','eye','预览 Markdown')}
-      <span class="stretch"></span><kbd>Ctrl ↵</kbd><button class="primary" id="submit" ${state.draft.trim()?'':'disabled'}>记下 ${icon('save',16)}</button>
-    </div>
-  </form>`
-}
-function homeAside() {
-  return `<aside id="side"><section class="cover">
-    <img src="/hills.svg" alt="" width="420" height="194">
-    <div class="cover-inner">
-      <span class="eyebrow">${icon('history',17)} 再想一次</span>
-      <h2>换个条件，<br>答案会变吗？</h2>
-      <p>先写下你的判断，再翻开过去的依据。</p>
-    </div>
-  </section></aside>`
-}
-function row(item) {
-  return `<article class="row" id="n-${item.id}">
-    <header><time>${item.at.slice(11,16)}</time>${tool('locate','files','查看磁盘原文',item.id)}</header>
-    ${paragraph(item.text)}
-  </article>`
-}
-function timeline() {
-  const entries=state.entries
-  if(!entries.length) return `<section class="first">
-    <div class="mini-line"></div>
-    <h3>从一句话开始</h3>
-    <p>一个疑问、一条观察，或一句暂时没想明白的话。<br>不需要标题，记下后就可以离开。</p>
-  </section>`
-  let day=''
-  return entries.slice(0,state.max).map(x=>{
-    const key=x.at.slice(0,10)
-    const title=key===day?'':`<h3 class="day">${key===state.now.slice(0,10)?'今天':key.replaceAll('-',' / ')}</h3>`
-    day=key
-    return title+row(x)
-  }).join('')+(entries.length>state.max?button('more','down','更早的记录','light load'):'')
+function derive() {
+  const s=state
+  s.recall=createRecall(s.entries,s.events)
+  const notes=s.entries.filter(x=>x.kind==='note')
+  s.questions=notes.filter(questionOf)
+  const latest=notes[0]
+  const tip=latest && !latest.ref && s.recall.matches(latest,4).find(x=>x.item.kind==='note')
+  s.tip=tip?{...tip,latest}:null
+  s.cueIndex=s.questions.length?s.cueIndex%s.questions.length:0
+  const choice=s.questions[s.cueIndex]
+  s.cue=choice||latest
 }
 function render(focus=false) {
-  shell.innerHTML=`${navigation()}<main>
-    <div class="top"><h1>随手记</h1><div class="date">${date(state.now)}</div></div>
-    ${state.warnings.map(w=>`<p class="warning">${h(w)}</p>`).join('')}
-    <div class="grid"><section id="paper">${composer()}<div id="list">${timeline()}</div></section>${homeAside()}</div>
-  </main>`
-  if(focus) $('#entry')?.focus({preventScroll:true})
+  if(state.studying) return
+  state.preview=false
+  shell.innerHTML=desk(state)
+  if($('#entry')) {
+    if(state.draft) inputChanged()
+    if(focus) $('#entry').focus({preventScroll:true})
+  }
+  document.title=($('main h1')?.textContent||'随手记')+' · 折页'+(demo?' · 演示':'')
 }
 async function reload(force=false) {
   const data=await api('index'+(force?'?refresh=1':''))
   if(state.library && data.library!==state.library) throw new Error('资料库已切换。请先复制草稿，再刷新本页。')
   Object.assign(state, data)
+  derive()
 }
 function inputChanged() {
   const el=$('#entry')
@@ -126,7 +93,9 @@ function inputChanged() {
 async function record() {
   if(state.sending || !state.draft.trim()) return
   const text=state.draft
-  if(state.pending?.text!==text) state.pending={id:crypto.randomUUID(),text}
+  const {item:ref,role}=state.reply||{}
+  if(state.pending?.text!==text || state.pending?.ref!==ref?.id || state.pending?.role!==role || state.pending?.rev!==ref?.rev)
+    state.pending={id:crypto.randomUUID(),text,ref:ref?.id,role,rev:ref?.rev}
   state.sending=true
   $('#submit').disabled=true
   try {
@@ -134,10 +103,19 @@ async function record() {
     if(state.draft===text) state.draft=''
     state.pending=null
     state.preview=false
+    state.reply=null
+    state.cueIndex=0
     state.now=item.at
     state.entries=[item,...state.entries.filter(x=>x.id!==item.id)]
+    derive()
     render(true)
     toast('已存至 '+item.file)
+  } catch(e) {
+    if(!e.changed) throw e
+    state.conflict=e.current
+    dialog('原话已在外部修改',`<p>磁盘内容没有被覆盖，你的补记也留在输入框里。</p>
+      ${e.current?'<div class="source-focus"><span class="tag">现在的原话</span>'+paragraph(e.current.text)+'</div>':''}
+      <div class="actions">${button('detach',null,'改为独立随记','light')}${e.current?button('replace-ref','retry','对照新版','primary'):button('close',null,'保留草稿','primary')}</div>`)
   } finally {
     state.sending=false
     if($('#entry')) inputChanged()
@@ -170,26 +148,50 @@ function search() {
   $('#query').focus()
   $('#query').oninput=()=>{
     const q=$('#query').value.toLowerCase().trim()
-    const hits=state.entries.filter(i=>i.text.toLowerCase().includes(q))
-    $('#matches').innerHTML=hits.slice(0,40).map(item=>`<button type="button" class="result" data-action="goto" data-id="${item.id}"><small>${item.at.replace('T',' ')}</small>${h(item.text.slice(0,150))}</button>`).join('')||'<p>没有找到匹配的原话。</p>'
+    const hits=searchItems(state.entries,q)
+    $('#matches').innerHTML=hits.slice(0,60).map(item=>`<button type="button" class="result" data-action="${item.kind==='judgment'?'judgment':'goto'}" data-id="${item.id}"><small>${stamp(item)} · ${item.kind==='judgment'?'判断':'随记'}</small>${h(item.text.slice(0,150))}</button>`).join('')||'<p>没有找到匹配的原话。</p>'
   }
   $('#query').oninput()
 }
-const actions = {
+function page(key) {
+  state.page=key
+  state.max=30
+  state.filter=''
+  render(key==='journal')
+  window.scrollTo({top:0})
+}
+function go(id) {
+  modal.close()
+  state.guide=false
+  state.page='journal'
+  state.filter=''
+  state.max=Math.max(state.max,state.entries.findIndex(x=>x.id===id)+1)
+  render()
+  const el=$('#n-'+id)
+  el?.scrollIntoView({block:'center'})
+  el?.classList.add('highlight')
+}
+const common={s:state,shell,modal,dialog,api,toast,render,refresh:reload}
+const sources=sourceActions({...common,go})
+const study=studySession({...common,picker:sources.picker,showJudgment:sources.actions.judgment})
+const actions={
+  ...sources.actions, ...study.actions,
   close:()=>modal.close(),
-  journal:()=>{render(true);window.scrollTo({top:0})},
-  search, locate:id=>locate(find(id)),
+  journal:()=>{state.guide=false;page('journal')},
+  questions:()=>page('questions'),
+  book:()=>page('book'),
+  shuffle:()=>{state.cueIndex++;derive();render()},
+  scenario:id=>{state.scenario=Number(id);render()},
+  guided:()=>{state.guide=true;page('journal')},
+  unguided:()=>{state.guide=false;page('journal')},
+  search,locate:id=>locate(find(id)),
   'copy-path':async()=>{await navigator.clipboard.writeText($('.filepath').textContent);toast('路径已复制')},
   refresh:async()=>{await reload(true);modal.close();render();toast('已从磁盘重新读取')},
-  more:()=>{state.max+=30;$('#list').innerHTML=timeline()},
-  goto:id=>{
-    modal.close()
-    state.max=Math.max(state.max,state.entries.findIndex(x=>x.id===id)+1)
-    render()
-    const el=$('#n-'+id)
-    el?.scrollIntoView({block:'center'})
-    el?.classList.add('highlight')
-  },
+  more:()=>{state.max+=30;$('#list').innerHTML=timeline(state)},
+  reply:id=>{modal.close();state.reply={item:find(id),role:'related'};state.guide=false;page('journal')},
+  'cancel-reply':()=>{state.reply=null;render(true)},
+  detach:()=>{modal.close();state.reply=null;render(true)},
+  'replace-ref':async()=>{await reload(true);state.reply.item=state.conflict;modal.close();render(true)},
   formula:()=>insert('$','$','F = ma'),
   code:()=>insert('\n```\n','\n```\n'),
   link:()=>insert('`','`','资料路径'),
@@ -200,19 +202,36 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]')
   if(el) Promise.resolve().then(()=>actions[el.dataset.action]?.(el.dataset.id,el)).catch(report)
 })
-document.addEventListener('input',e=>{if(e.target.id==='entry') inputChanged()})
+document.addEventListener('input',e=>{
+  if(e.target.id==='entry') inputChanged()
+  if(e.target.id==='filter') {state.filter=e.target.value;state.max=30;$('#list').innerHTML=timeline(state)}
+  if(e.target.dataset.role==='reply') state.reply.role=e.target.value
+})
 document.addEventListener('submit',e=>{if(e.target.id==='compose'){e.preventDefault();record().catch(report)}})
 document.addEventListener('keydown',e=>{
   if(e.isComposing || e.keyCode===229) return
   if((e.ctrlKey||e.metaKey) && e.key==='Enter' && !modal.open && $('#compose')) {
     e.preventDefault()
     record().catch(report)
-  } else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k' && !modal.open) {
+  } else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k' && !modal.open && !state.studying) {
     e.preventDefault()
     search()
   }
 })
 window.addEventListener('beforeunload',e=>{
-  if(state.draft.trim()){e.preventDefault();e.returnValue=true}
+  if(state.draft.trim()||study.dirty()){e.preventDefault();e.returnValue=true}
+})
+window.addEventListener('focus',async()=>{
+  if(!state.library || state.studying || state.sending || modal.open || state.preview) return
+  const before=state.entries
+  const focused=$('#entry')===document.activeElement
+  try {
+    await reload()
+    if(!state.studying&&!state.sending&&!modal.open&&!state.preview &&
+       (before.length!==state.entries.length||before.some((x,i)=>x.rev!==state.entries[i].rev))) {
+      render(focused)
+      toast('已同步磁盘改动')
+    }
+  } catch(e) {report(e)}
 })
 reload().then(()=>render(true)).catch(e=>{shell.innerHTML=`<main><h1>折页</h1><p>${h(e.message)}</p></main>`})
