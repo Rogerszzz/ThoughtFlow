@@ -157,5 +157,25 @@ export async function challenges({page,run,snap,click}) {
     await entry.fill('')
     await page.unroute('**/api/personal/record')
     console.log('通过：延迟回包时两句话保持独立，第三条草稿没有被写入')
+    // 服务已收到请求并写完，模拟连接恰好在回执到达前断开。
+    const lost='跨日重试这一条，磁盘上只应出现一次。'
+    await page.route('**/api/personal/record', async route=>{
+      const received=await route.fetch()
+      assert.equal(received.status(),200)
+      await received.dispose()
+      await route.abort('connectionfailed')
+    },{times:1})
+    await entry.fill(lost)
+    await entry.press('Control+Enter')
+    await page.locator('#toast.error').filter({hasText:'连接中断'}).waitFor()
+    assert.equal(await entry.inputValue(),lost)
+    const recorded=(await index()).entries.filter(x=>x.text===lost)
+    assert.equal(recorded.length,1)
+    now=new Date(2026,1,23,9,0)
+    await entry.press('Control+Enter')
+    await page.locator('#list .ink').filter({hasText:lost}).waitFor()
+    assert.equal(await entry.inputValue(),'')
+    assert.deepEqual((await index()).entries.filter(x=>x.text===lost),recorded)
+    console.log('通过：写入后丢失回执，跨午夜重试，原编号和文件保持唯一')
   } finally {await service.close()}
 }

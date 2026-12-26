@@ -2,6 +2,7 @@ import { escape as h, paragraph } from './ink.mjs'
 import { icon } from './icons.mjs'
 import { button, tool, roles, dayLabel, stamp, closeText } from './ui.mjs'
 import { questionOf, labels, searchItems } from './recall.mjs'
+import { planOf } from './lineage.mjs'
 
 const titles={journal:'随手记',questions:'问题簿',book:'判断册'}
 const date = at => {
@@ -27,10 +28,11 @@ function navigation(s) {
 }
 function composer(s) {
   const ref=s.reply?.item
+  const plan=ref?.kind==='judgment' && planOf(ref)
   return `<form id="compose">
     ${s.parked.length?button('parked','retry','切换到另一条未保存的草稿','light'):''}
-    ${ref?`<div class="reply"><div class="reply-head">${roles(s.reply.role,'reply','补记关系')}<span>${stamp(ref)}</span>${tool('cancel-reply','close','取消关联')}</div><p>${closeText(ref.text)}</p><small id="role-tip">${roleTip(s.reply.role)}</small></div>`:''}
-    <textarea id="entry" aria-label="随手记" rows="3" placeholder="${ref?'补上一条新观察，原话会一直保留。':'此刻，你在想什么？'}" maxlength="40000" spellcheck="false">${h(s.draft)}</textarea>
+    ${ref?`<div class="reply"><div class="reply-head">${roles(s.reply.role,'reply','补记关系')}<span>${stamp(ref)}</span>${tool('cancel-reply','close','取消关联')}</div><p>${closeText(ref.text)}</p>${plan?`<p class="reply-plan">上次想验证 · ${closeText(plan,300)}</p>`:''}<small id="role-tip">${roleTip(s.reply.role)}</small></div>`:''}
+    <textarea id="entry" aria-label="随手记" rows="3" placeholder="${plan?'这次实际观察到了什么？':ref?'补上一条新观察，原话会一直保留。':'此刻，你在想什么？'}" maxlength="40000" spellcheck="false">${h(s.draft)}</textarea>
     <div id="preview" hidden></div>
     <div class="composer-bar">
       ${tool('formula','formula','插入公式')+tool('calc','scale','插入可调算式')+tool('code','code','插入代码块')+tool('link','link','引用本地资料')+tool('preview','eye','预览 Markdown')}
@@ -66,14 +68,15 @@ function cover(s) {
   if(!item && s.entries.length) return `<span class="eyebrow">${icon('link',17)} 原话之间</span>
     <h2>有联系，也可以自己选。</h2><p>在随记下方点「找对照」，手选另一条。即使两句没有共同词，也能放在一起看。</p>`
   if(!item) return blankCover()
-  const question=questionOf(item)
-  const count=s.recall.links(item.id).length
   const cue=s.page!=='book'&&s.queue[s.cueIndex]
+  const question=questionOf(cue?.last||item)
+  const count=s.recall.links(item.id).length
   const copy=cue?cue.reason:'试试换一个前提，看看原先的判断能否继续用。'
   const trail=s.history.trail(item.id)
-  return `<div class="eyebrow">${icon('history',17)} ${h(dayLabel(item.at,s.now))} · 再想一次 ${s.queue.length>1 && s.page!=='book'?tool('shuffle','retry','换一道问题'):''}</div>
+  return `<div class="eyebrow">${icon('history',17)} ${h(dayLabel((cue?.last||item).at,s.now))} · 再想一次 ${s.queue.length>1 && s.page!=='book'?tool('shuffle','retry','换一道问题'):''}</div>
     <h2>${closeText(question||item.text,78)}</h2><p>${copy}</p>
     ${cue?.priority===4?`<details class="stake"><summary>看验证问题</summary><p>${closeText(cue.stake,220)}</p>${button('reply','plus','记录结果','quiet',cue.last.id)}</details>`:''}
+    ${cue?.newer?`<details class="stake"><summary>看后来补的记录</summary><p>${closeText(cue.newer.item.text,220)}</p>${button('goto','next','定位原话','quiet',cue.newer.item.id)}</details>`:''}
     <div class="cover-actions">${button('study','split','换个条件','primary',cue?.last?.id||item.id)}${trail.length>1?button('trail',null,'看沿革','quiet',item.id):button(count?'thread':'reply',null,count?'看对照':'补观察','quiet',item.id)}</div>`
 }
 function hint(s) {

@@ -4,6 +4,7 @@ import { button, tool, roles, stamp, closeText, textField } from './ui.mjs'
 import { questionOf } from './recall.mjs'
 import { fromEvidence, createBench } from './workbench.mjs'
 import { mountProbe } from './probe.mjs'
+import { planOf } from './lineage.mjs'
 
 export function studySession({ s, shell, modal, api, dialog, refresh, render, picker, showJudgment, toast }) {
   let draft, bench, shown, saving=false
@@ -130,6 +131,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       </header>
       ${choice?.reason?`<p class="hint">${h(choice.reason)}</p>`:''}
       ${paragraph(item.text)}
+      ${isRoot&&planOf(item)?`<div class="prior-plan"><span class="tag">上次想验证</span>${paragraph(planOf(item))}</div>`:''}
       <div class="evidence-tools">${button('use-before','quote','取作旧前提','quiet',item.id)}
         ${hasCalc?button('use-sheet','scale','代入复算','quiet',item.id):''}
         ${tool('locate','files','查看磁盘原文',item.id)}

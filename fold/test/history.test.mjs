@@ -38,3 +38,23 @@ test('个人重访优先提醒本人留下的验证问题与新观察，不把�
   const newNote={...make('later',9),ref:'q',role:'context'}
   assert.equal(view([newNote,a,q,blank])[0].priority,6)
 })
+
+test('陈述变成问题后，带回验证计划和补记，复判后不再反复催问',()=>{
+  const start={...make('s',1),text:'试讲时大家都点头。'}
+  const a={...make('a',2,'s'),question:'点头能说明掌握了吗？',next:'让听众演示一遍。',probe:'只换一份材料可以吗？'}
+  const note={...make('n',10),text:'换了任务便无从下手。',role:'against',refRev:a.rev,ref:a.id}
+  const view=entries=>rediscover({entries,questions:[],recall:createRecall(entries),history:historyOf(entries),now:'2025-01-12T08:00:00'})
+  const pending=view([a,start])[0]
+  assert.equal(pending.priority,4)
+  assert.match(pending.stake,/一份材料.*\n.*演示/)
+  const observed=view([note,a,start])[0]
+  assert.equal(observed.priority,6)
+  assert.equal(observed.newer.item.id,note.id)
+  assert.equal(view([note,{...a,rev:'不同的版本'},start])[0].priority,4)
+  const b=make('b',11,'a',[{id:note.id,rev:note.rev,role:note.role}])
+  const done=view([b,note,a,start])
+  assert.equal(done.length,1)
+  assert.equal(done[0].last.id,b.id)
+  assert.equal(done[0].priority,1)
+  assert.ok(!done[0].newer)
+})

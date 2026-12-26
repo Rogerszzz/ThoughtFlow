@@ -35,23 +35,39 @@ export function compareSources(left,right) {
     removed:[...first.values()].filter(x=>!second.has(x.id))
   }
 }
+// 从判断进入「记录结果」的原话永远是后来补充的，不能算作原判断当时的证据。
+export function followUps(recall,id) {
+  return recall.links(id).filter(x=>!x.reverse && x.item.kind==='note')
+    .sort((a,b)=>b.item.at.localeCompare(a.item.at))
+}
+export function planOf(item) {
+  return [item?.probe,item?.next].filter(Boolean).join('\n')
+}
 export function rediscover({questions,recall,history,now,entries}) {
   const today=Date.parse(now.slice(0,10))
   const age=x=>Math.round((today-Date.parse(x.at.slice(0,10)))/86400000)
   const candidates=[]
-  for(const q of questions) {
+  const roots=new Map(questions.map(q=>[q.id,q]))
+  // 一条陈述也能在「换个条件」里被写成问题。它的验证计划同样值得带回来。
+  for(const item of entries) {
+    if(item.kind!=='judgment') continue
+    const origin=history.origin(item.id) || history.trail(item.id)[0]
+    if(!roots.has(origin.id)) roots.set(origin.id,origin)
+  }
+  for(const q of roots.values()) {
     const judgments=history.trail(q.id)
     const last=judgments.at(-1)
     const links=recall.links(q.id).filter(x=>!x.reverse&&!x.stale&&x.item.kind==='note')
     const contrary=links.find(x=>x.role==='against')
     const support=links.find(x=>x.role==='supports')
-    const newer=last&&links.find(x=>x.item.at>last.at&&!last.sources.some(y=>y.id===x.item.id))
-    const stake=last&&(last.probe||last.next)
+    const later=last?followUps(recall,last.id).filter(x=>!x.stale):[]
+    const newer=last&&(later[0]||links.find(x=>x.item.at>last.at&&!last.sources.some(y=>y.id===x.item.id)))
+    const stake=planOf(last)
     const time=age(last||q)
     let reason='从问题簿里再挑一道，换一个前提看看。', priority=1
     if(newer) {reason='上次判断后，你又给它补了记录。新观察能改变哪一步？';priority=6}
     else if(contrary&&support&&!last) {reason='你同时标过支持和反例。它们的前提有什么不同？';priority=5}
-    else if(stake&&time>=3&&!recall.links(last.id).some(x=>!x.reverse&&x.item.kind==='note')) {
+    else if(stake&&time>=3) {
       reason='你上次留下了验证问题。现在有新观察了吗？'; priority=4
     } else if(links.length>0 && !last) {
       reason='已有你关联的原话。先写一句预测，再翻开对照。';priority=3
@@ -59,7 +75,7 @@ export function rediscover({questions,recall,history,now,entries}) {
       reason=last?'隔了一段时间，还会做出同样的判断吗？':'这个问题曾经被你记下。今天的条件有什么不同？'
       priority=2
     } else if(!last) reason='有了新观察，可以直接接着记。也可以先换个条件试一试。'
-    candidates.push({q,reason,priority,last,stake,time})
+    candidates.push({q,reason,priority,last,stake,time,newer})
   }
   // 每天从同一优先级里换一问，用户可以直接跳到其他问题。
   const day=Math.floor(today/86400000)

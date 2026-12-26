@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
-import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, rm, mkdir, link } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { openLibrary } from '../lib/library.mjs'
 import { serve } from '../lib/server.mjs'
@@ -123,4 +123,46 @@ test('无变化时不重发正文，外部修改有新版本，衍生文件异�
   const snapshot=await lib.index()
   assert.equal(snapshot.entries.length,1)
   assert.match(snapshot.warnings[0],/无法读取/)
+})
+
+test('拒绝硬链接，不能从库外引入或改写其他资料',async t=>{
+  const data=await sandbox(t)
+  const root=join(data,'空白库')
+  const lib=await openLibrary(root,'personal',()=>new Date(2026,9,3,10,0))
+  const other=join(data,'隔离区外的虚构文件.md')
+  await writeFile(other,'仅用于本测试的虚构占位文字')
+  try {
+    await link(other,join(root,'随记','2026-10-03.md'))
+  } catch (error) {
+    if (['EPERM','ENOSYS','EOPNOTSUPP','ENOTSUP'].includes(error.code)) {
+      return t.skip('当前卷或运行沙箱不允许建立硬链接，请在支持硬链接的文件系统复测')
+    }
+    throw error
+  }
+  const info=await lib.index()
+  assert.deepEqual(info.entries,[])
+  assert.ok(info.warnings[0].includes('链接'))
+  await assert.rejects(lib.record({id:randomUUID(),text:'不要写入链接'}),{status:409})
+  assert.equal(await readFile(other,'utf8'),'仅用于本测试的虚构占位文字')
+})
+test('相同编号的两条原话不自动归并，错误标记有明确提示',async t=>{
+  const root=await sandbox(t)
+  const lib=await openLibrary(root,'personal')
+  const x=await lib.record({id:randomUUID(),text:'带宽测量'})
+  const path=join(root,x.file)
+  const body=await readFile(path,'utf8')
+  await writeFile(path,body+body)
+  const info=await lib.index()
+  assert.equal(info.entries.length,0)
+  assert.ok(info.warnings.some(w=>w.includes('重复')))
+  await assert.rejects(lib.record({id:x.id,text:'带宽测量'}),{status:409})
+  assert.equal(await readFile(path,'utf8'),body+body)
+})
+test('空内容、超长输入、保留注释均不落盘',async t=>{
+  const root=await sandbox(t)
+  const lib=await openLibrary(root,'personal')
+  for(const text of [' \n\t ', 'x'.repeat(40001), '<!-- fold:foo -->']) {
+    await assert.rejects(lib.record({id:randomUUID(),text}),{status:400})
+  }
+  assert.deepEqual((await lib.index()).entries,[])
 })

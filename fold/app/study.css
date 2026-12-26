@@ -145,3 +145,9 @@
   .scan-point button{font-size:12px;padding-inline:6px}
   .bench-actions .quiet{padding-inline:4px}
 }
+
+.follow-ups,.prior-plan{margin:16px 0;padding:14px 16px;background:#eff5ee;border:1px solid #dce6d9;border-radius:12px}
+.follow-ups .hint,.prior-plan .ink{margin:9px 0 0}
+.follow-ups .result{padding:10px 0 0;margin-top:10px;border-top:1px solid #d9e5d8;text-align:left}
+.follow-ups .result:hover{background:#e4eddf}
+.follow-ups .light{background:var(--paper,#fff);min-height:32px;font-size:13px;padding:6px 11px}

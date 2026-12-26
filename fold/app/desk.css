@@ -27,6 +27,7 @@
 .reply{border-left:2px solid #8db7a3;background:#f5f7f3;padding:8px 12px 12px;border-radius:6px;margin-bottom:15px;color:var(--sub);font-size:14px}
 .reply-head{display:flex;align-items:center;gap:9px;font-size:12px;margin-bottom:6px}
 .reply-head .tool{margin-left:auto}
+.reply .reply-plan{color:var(--green);margin:6px 0}
 .roles{font-size:13px;color:var(--green);padding:4px 8px;border-radius:7px;background:#eff4ee;border:1px solid #d3e0d6;cursor:pointer}
 select:focus-visible{box-shadow:0 0 0 2px #c7dbcd}
 .recall p{margin-top:7px}

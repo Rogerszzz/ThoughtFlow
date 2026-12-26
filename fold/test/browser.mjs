@@ -8,6 +8,7 @@ import { serve } from '../lib/server.mjs'
 import { challenges } from './challenges.mjs'
 import { technical } from './technical.mjs'
 import { crossing } from './bridge.mjs'
+import { followUp } from './follow-up.mjs'
 import { largeBrowser } from './large-browser.mjs'
 
 const work = fileURLToPath(new URL('../.checks/', import.meta.url))
@@ -26,9 +27,22 @@ const context = await chromium.launchPersistentContext(join(run,'profile'),{
 })
 const page = context.pages()[0] || await context.newPage()
 const errors=[]
+const interruptions=[]
 page.setDefaultTimeout(6500)
 page.on('pageerror', e=>{ errors.push(e.message);console.error(e.message) })
-page.on('console', log=>{if(log.type()==='error') console.error('浏览器', log.text())})
+page.on('console',log=>{
+  if(log.type()==='error' && !log.text().startsWith('Failed to load resource:')) errors.push(log.text())
+})
+page.on('response',res=>{
+  if(res.status()<400) return
+  const path=new URL(res.url()).pathname
+  if(res.status()===409) interruptions.push('409 '+path)
+  else errors.push(res.status()+' '+path)
+})
+page.on('requestfailed',req=>{
+  if(req.failure()?.errorText==='net::ERR_ABORTED' && req.resourceType()!=='fetch') return
+  interruptions.push('中断 '+new URL(req.url()).pathname)
+})
 await context.route('**/*',route=>{
   const url=new URL(route.request().url())
   if(url.hostname==='127.0.0.1' && /^181\d\d$/.test(url.port)) return route.continue()
@@ -38,7 +52,9 @@ await context.route('**/*',route=>{
 let service
 const snap = async name=>{
   await page.evaluate(()=>document.fonts.ready)
-  await page.screenshot({path:resolve(run,name+'.png'),animations:'disabled'})
+  if(name!=='failure') await page.locator('#toast.show').waitFor({state:'hidden',timeout:8500})
+  const fullPage=['turning','compare','people','custom-calc'].includes(name)
+  await page.screenshot({path:resolve(run,name+'.png'),animations:'disabled',fullPage})
 }
 const first = '动作结束得更早，下一步就一定能开始得更早吗？'
 const entry=page.locator('#entry')
@@ -155,7 +171,9 @@ try {
   await challenges({page,run,snap,click})
   await technical({page,run,snap,click})
   await crossing({page,run,snap,click})
+  await followUp({page,run,snap,click})
   if(process.argv.includes('--large')) await largeBrowser({page,run,snap,click})
+  assert.deepEqual(interruptions,['409 /api/personal/record','409 /api/personal/save','中断 /api/personal/record'])
   assert.deepEqual(errors,[])
 } catch(error) {
   await snap('failure').catch(()=>{})

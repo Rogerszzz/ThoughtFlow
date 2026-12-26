@@ -1,4 +1,4 @@
-import { compareSources } from './lineage.mjs'
+import { compareSources, followUps } from './lineage.mjs'
 import { paragraph, escape as h } from './ink.mjs'
 import { icon } from './icons.mjs'
 import { button, closeText, stamp } from './ui.mjs'
@@ -21,6 +21,7 @@ export function openTrail(s,dialog,id) {
       ${field('当时的判断',item.answer)}
       ${field('验证问题',item.probe)}
       ${field('下一步',item.next)}
+      ${followUps(s.recall,item.id).map(x=>`<div class="trail-field"><span class="tag">后来补记 · ${stamp(x.item)} · ${x.stale?'原判断已改动':labels[x.role]}</span><p>${closeText(x.item.text,160)}</p></div>`).join('')}
       ${button('judgment','book','展开这一页','light',item.id)}
     </section>`
   }

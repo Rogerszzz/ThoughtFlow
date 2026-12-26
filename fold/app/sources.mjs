@@ -2,6 +2,7 @@ import { escape as h, paragraph } from './ink.mjs'
 import { icon } from './icons.mjs'
 import { labels, questionOf, searchItems } from './recall.mjs'
 import { button, tool, roles, stamp, closeText } from './ui.mjs'
+import { followUps, planOf } from './lineage.mjs'
 
 export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
   const find=id=>s.recall.byId.get(id)
@@ -75,7 +76,8 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
   function judgment(id,fresh=false) {
     const item=find(id)
     if(!item) return
-    const linked=s.recall.links(id).filter(x=>x.item.kind==='judgment')
+    const linked=s.history.trail(id).filter(x=>x.id!==id)
+    const later=followUps(s.recall,id)
     dialog('判断 · '+stamp(item),`<div class="judgment">
       ${fresh===true?'<p class="saved-message">已存入判断册，原话保留在原处。</p>':''}
       <h2>${h(item.question)}</h2>
@@ -84,6 +86,10 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
       <div class="saved-field answer"><span class="tag">目前的判断</span>${paragraph(item.answer)}</div>
       ${item.probe?`<div class="saved-field"><span class="tag">只改变一个前提</span>${paragraph(item.probe)}</div>`:''}
       ${item.next?`<div class="saved-field"><span class="tag">下次怎么验证</span>${paragraph(item.next)}</div>`:''}
+      ${planOf(item)||later.length?`<section class="follow-ups">
+        <div class="between"><span class="tag">后来补的记录</span>${button('reply','plus','记录结果','light',id)}</div>
+        ${later.length?later.map(x=>`<button class="result" data-action="goto" data-id="${x.item.id}"><small>${stamp(x.item)} · ${x.stale?'原判断已改动':labels[x.role]}</small>${closeText(x.item.text,220)}</button>`).join(''):'<p class="hint">新观察会单独记在随记里，保留这次判断的原貌。</p>'}
+      </section>`:''}
       ${item.calculation?'<details><summary>复算记录</summary>'+paragraph(item.calculation)+'</details>':''}
       <h3 class="day">引用时的原话</h3>
       ${item.sources.map(ref=>{
@@ -94,7 +100,7 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
           <div class="group"><span class="badge">${role}</span>${changed?'<span class="badge warn">'+(current?'原文已变动':'原文已移走')+'</span>':''}<span class="stretch"></span>${current?button(current.kind==='judgment'?'judgment':'thread','next','看原话','quiet',ref.id):''}</div>
           ${paragraph(ref.text)}${changed&&current?`<details><summary>比较现在的原文</summary>${paragraph(current.text)}</details>`:''}</section>`
       }).join('')}
-      ${linked.length?'<h3 class="day">同一问题的判断</h3>'+linked.map(x=>`<button class="result" data-action="judgment" data-id="${x.item.id}"><small>${stamp(x.item)}</small>${closeText(x.item.answer)}</button>`).join(''):''}
+      ${linked.length?'<h3 class="day">同一起点的判断</h3>'+linked.map(x=>`<button class="result" data-action="judgment" data-id="${x.id}"><small>${stamp(x)}</small>${closeText(x.answer)}</button>`).join(''):''}
       </div><footer class="actions sticky">${s.history.trail(id).length>1?button('trail','history','判断沿革','light',id):''}${button('locate','files','磁盘原文','flat',id)}${button('study','split','再换个条件','primary',id)}</footer>`,'wide')
   }
   const actions={

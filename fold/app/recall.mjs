@@ -44,7 +44,7 @@ export function searchItems(entries, query) {
   const parts=normalize(query).trim().split(/\s+/).filter(Boolean)
   if (!parts.length) return entries
   return entries.filter(item=>{
-    const text=normalize(item.at+' '+textOf(item)+' '+(item.prediction||''))
+    const text=normalize(item.at+' '+textOf(item)+' '+[item.before,item.probe,item.prediction,item.calculation].filter(Boolean).join(' '))
     return parts.every(part=>text.includes(part))
   })
 }
