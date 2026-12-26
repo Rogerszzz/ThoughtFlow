@@ -1,8 +1,17 @@
 // Small, explicit arithmetic grammar. Nothing in a note is executable code.
 const functions = new Map([
-  ['max', Math.max], ['min', Math.min], ['abs', Math.abs], ['sqrt', Math.sqrt]
+  ['max', Math.max],
+  ['min', Math.min],
+  ['abs', Math.abs],
+  ['sqrt', Math.sqrt],
 ])
-const reserved = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype', 'Infinity', 'NaN', ...functions.keys()])
+const reserved = new Set([
+  ...Object.getOwnPropertyNames(Object.prototype),
+  'prototype',
+  'Infinity',
+  'NaN',
+  ...functions.keys(),
+])
 const namePattern = /^\p{L}[\p{L}0-9_]*$/u
 const maxLength = 16_384
 
@@ -17,15 +26,19 @@ function finite(value) {
 
 function tokenize(expr) {
   // Only normalize arithmetic symbols, never variable names or the stored source.
-  const text = expr.replace(/[（）＋－＊／＾，]/gu, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replaceAll('×', '*').replaceAll('÷', '/').replaceAll('−', '-')
+  const text = expr
+    .replace(/[（）＋－＊／＾，]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replaceAll('×', '*')
+    .replaceAll('÷', '/')
+    .replaceAll('−', '-')
   const tokens = text.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|\p{L}[\p{L}0-9_]*|\S/gu) || []
   if (tokens.length > 512) fail('算式太长，请拆成几行')
   return tokens
 }
 
-const isNumber = token => /^(?:\d|\.\d)/.test(token)
-const literal = tokens => (tokens.length === 1 && isNumber(tokens[0])) ||
+const isNumber = (token) => /^(?:\d|\.\d)/.test(token)
+const literal = (tokens) =>
+  (tokens.length === 1 && isNumber(tokens[0])) ||
   (tokens.length === 2 && ['+', '-'].includes(tokens[0]) && isNumber(tokens[1]))
 
 function calculate(tokens, values) {
@@ -106,7 +119,9 @@ export function sheet(source, overrides = {}) {
     if (!Number.isFinite(value)) fail('参数「' + name + '」需要是有限数值')
     changes.set(name, finite(value))
   }
-  const inputs = [], outputs = [], values = new Map()
+  const inputs = [],
+    outputs = [],
+    values = new Map()
   const parts = source.split(/(\r\n|\r|\n)/)
   if (parts.length > 2 * 160) fail('算式文本不能超过 160 行')
   for (let i = 0; i < parts.length; i += 2) {
@@ -116,7 +131,8 @@ export function sheet(source, overrides = {}) {
       const eq = code.search(/[=＝]/)
       if (eq < 0) fail('请按「变量名 = 算式」书写')
       const name = code.slice(0, eq).trim()
-      if (!namePattern.test(name) || name.length > 64 || reserved.has(name)) fail('请使用以汉字或字母开头的有效变量名，避开保留字')
+      if (!namePattern.test(name) || name.length > 64 || reserved.has(name))
+        fail('请使用以汉字或字母开头的有效变量名，避开保留字')
       if (values.has(name)) fail('变量「' + name + '」已定义，请换一个名称')
       const rhs = code.slice(eq + 1)
       let expr = rhs.trim()
@@ -159,15 +175,18 @@ export function extractSheet(text) {
       const match = /^( {0,3})(\x60{3,}|~{3,})(.*)$/.exec(line)
       if (!match || (match[2][0] === '\x60' && match[3].includes('\x60'))) continue
       fence = {
-        marker: match[2], indent: match[1].length, start: i + 1,
-        calc: /^calc(?:\s|$)/i.test(match[3].trim())
+        marker: match[2],
+        indent: match[1].length,
+        start: i + 1,
+        calc: /^calc(?:\s|$)/i.test(match[3].trim()),
       }
     } else {
       const close = /^ {0,3}(\x60{3,}|~{3,})[ \t]*$/.exec(line)
       if (!close || !close[1].startsWith(fence.marker)) continue
       if (fence.calc) {
-        return lines.slice(fence.start, i)
-          .map(row => row.slice(Math.min(fence.indent, row.match(/^ */)[0].length)))
+        return lines
+          .slice(fence.start, i)
+          .map((row) => row.slice(Math.min(fence.indent, row.match(/^ */)[0].length)))
           .join('\n')
       }
       fence = undefined
