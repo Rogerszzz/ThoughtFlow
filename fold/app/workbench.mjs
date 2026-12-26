@@ -180,7 +180,7 @@ export function createBench(source,condition) {
     $('[data-action=bench-apply]').onclick=()=>{
       try {
         const next=area.value.trim()
-        sheet(next)
+        if(!sheet(next).outputs.length) throw new Error('请写一行含变量或运算的结果。')
         code=next
         values=Object.create(null)
         unit=unitOf(code)
@@ -197,6 +197,7 @@ export function createBench(source,condition) {
     mount(target) {element=target;code?display():empty()},
     snapshot(){
       if($('#calc-source')) throw new Error('请先完成复算，或取消编辑算式。')
+      if(error&&pinned) throw new Error('试算值无效，请修改参数或点「试算原值」再继续。')
       if(!pinned) return ''
       const other=contrast||base
       const lines=pinned.outputs.map((x,i)=>`- ${x.name}：${fmt(other.outputs[i].value)} → ${fmt(x.value)}${unitText()}`)

@@ -173,7 +173,7 @@ try {
   await crossing({page,run,snap,click})
   await followUp({page,run,snap,click})
   if(process.argv.includes('--large')) await largeBrowser({page,run,snap,click})
-  assert.deepEqual(interruptions,['409 /api/personal/record','409 /api/personal/save','中断 /api/personal/record'])
+  assert.deepEqual(interruptions,['409 /api/personal/record','409 /api/personal/save','中断 /api/personal/record','409 /api/personal/preview'])
   assert.deepEqual(errors,[])
 } catch(error) {
   await snap('failure').catch(()=>{})

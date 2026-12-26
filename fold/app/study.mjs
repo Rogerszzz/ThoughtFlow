@@ -1,6 +1,6 @@
 import { escape as h, paragraph } from './ink.mjs'
 import { icon } from './icons.mjs'
-import { button, tool, roles, stamp, closeText, textField } from './ui.mjs'
+import { button, tool, roles, stamp, textField } from './ui.mjs'
 import { questionOf } from './recall.mjs'
 import { fromEvidence, createBench } from './workbench.mjs'
 import { mountProbe } from './probe.mjs'
@@ -108,6 +108,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     }
     const selected=selectedItems()
     const suggested=fromEvidence(selected)
+    draft.sheetItem=selected.find(x=>x.id===suggested.id)
     bench=createBench(suggested.source,draft.condition)
     if(root.kind==='judgment') { draft.before=root.condition||''; draft.from=root }
     const old=[...draft.choices.values()].find(x=>x.role==='context'&&x.accepted)
@@ -163,7 +164,8 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
   function updateBefore() {
     const from=draft.from
     const exact=draft.before && from && (from.kind==='judgment'?from.condition:from.text)?.includes(draft.before)
-    shell.querySelector('#before-source').textContent=exact?'摘自 '+stamp(from).slice(5,10):draft.before?'我的表述':''
+    const current=from&&selectedItems().find(x=>x.id===from.id)
+    shell.querySelector('#before-source').textContent=exact?(current?.rev===from.rev?'摘自 '+stamp(from).slice(5,10):'先前摘录 · 请核对'):draft.before?'我的表述':''
     mountProbe(shell.querySelector('#probe'),draft)
   }
   function unfold() {
@@ -221,6 +223,23 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       return toast('请先写下一句现在的判断。')
     }
     const data=payload()
+    // 源算式已换版或被取消引用时，不能让旧参数悄悄跟随新快照归档。
+    const source=draft.sheetItem
+    if(data.calculation && source && bench.source===fromEvidence([source]).source) {
+      const current=selectedItems().find(x=>x.id===source.id)
+      const fresh=current?fromEvidence([current]).source:''
+      if(fresh!==bench.source) {
+        draft.newSheet=current
+        return dialog('复算依据已变化',`<p class="warning">${current?'原话里的算式已经改变。':'这条算式的来源已取消引用。'}判断仍是草稿，请选择要用的版本。</p>
+          <div class="duo"><section><span class="tag">草稿算式 · 已采用</span>${paragraph(data.calculation)}</section>
+            <section><span class="tag now">${current?'新版原话':'本次引用'}</span>${fresh?'<pre>'+h(fresh)+'</pre>':'<p>没有这段算式。</p>'}</section></div>
+          <div class="actions">${button('close',null,'回草稿','flat')}${button('detach-sheet',null,'保留为独立算式','light')}
+            ${fresh?button('use-new-sheet','retry','用新版重新复算','primary'):button('discard-sheet',null,'移除复算','primary')}</div>`,'wide')
+      }
+    }
+    if(data.calculation && (draft.detachedSheet || !source || bench.source!==fromEvidence([source]).source)) {
+      data.calculation='本页单独采用的算式，按下列参数复算。\n\n'+data.calculation
+    }
     let result
     try { result=await api('preview',data) } catch(e) { return conflict(e) }
     shown={...data,at:result.at,revision:result.revision}
@@ -237,6 +256,16 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       <details><summary>将引用的原话 · ${data.sources.length}</summary>${selectedItems().map(x=>paragraph(x.text)).join('')}</details>
       <details><summary>查看完整 Markdown</summary><pre>${h(result.markdown)}</pre></details>
       </div><div class="actions sticky">${button('close','edit','继续改','flat')}${button('confirm','check','存入判断册','primary')}</div>`,'wide')
+  }
+  function useSheet(item) {
+    const source=item?fromEvidence([item]).source:''
+    draft.sheetItem=item
+    draft.detachedSheet=false
+    bench=createBench(source,draft.condition)
+    bench.mount(shell.querySelector('#bench'))
+    if(item&&draft.choices.has(item.id)) draft.choices.get(item.id).accepted=true
+    drawSources()
+    shell.querySelector('#bench').scrollIntoView({block:'center'})
   }
   async function confirm() {
     if(saving || !shown) return
@@ -307,15 +336,10 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       drawSources()
       area.focus()
     },
-    'use-sheet':id=>{
-      const item=draft.choices.get(id)?.item||draft.root
-      const {source}=fromEvidence([item])
-      bench=createBench(source,draft.condition)
-      bench.mount(shell.querySelector('#bench'))
-      if(draft.choices.has(id)) draft.choices.get(id).accepted=true
-      drawSources()
-      shell.querySelector('#bench').scrollIntoView({block:'center'})
-    },
+    'use-sheet':id=>useSheet(draft.choices.get(id)?.item||draft.root),
+    'use-new-sheet':()=>{modal.close();useSheet(draft.newSheet)},
+    'discard-sheet':()=>{modal.close();useSheet(null)},
+    'detach-sheet':()=>{modal.close();draft.detachedSheet=true;draft.sheetItem=null;return preview()},
     review:preview,confirm,
     'return-edit':()=>modal.close(),
     'update-source':()=>{
@@ -323,10 +347,10 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       if(isRoot) draft.root=current
       else draft.choices.get(old.id).item=current
       shown=null
-      modal.close();drawSources()
+      modal.close();drawSources();updateBefore()
       toast('已更新引用。请核对前提和算式，再重新预览。')
     },
-    'drop-source':()=>{draft.choices.delete(draft.conflict.old.id);shown=null;modal.close();drawSources()},
+    'drop-source':()=>{draft.choices.delete(draft.conflict.old.id);shown=null;modal.close();drawSources();updateBefore()},
     'copy-draft':async()=>{
       await navigator.clipboard.writeText([draft.question,draft.condition,draft.prediction,draft.answer,draft.next].filter(Boolean).join('\n\n'))
       toast('草稿已复制')

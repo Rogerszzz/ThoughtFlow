@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { serve } from '../lib/server.mjs'
 
 export async function technical({page,run,snap,click}) {
@@ -120,5 +120,37 @@ export async function technical({page,run,snap,click}) {
     await click('返回')
     await click('放弃本次')
     console.log('通过：自写成本模型，跨过取样点后排序改变，重启再代入另一批量')
+    await click('随手记')
+    await page.locator('#list .row').filter({hasText:'随着批量'}).first().getByRole('button',{name:'换个条件'}).click()
+    await page.getByLabel('这次的条件',{exact:true}).fill('订单仍为 20 件。')
+    await click('跳过预测')
+    await click('代入 20')
+    const before=await readFile(file,'utf8')
+    const changed=before.replace('自制 = 40 +','自制 = 90 +')
+    assert.notEqual(before,changed)
+    await writeFile(file,changed)
+    const answer=page.getByLabel('现在，怎么判断？',{exact:true})
+    await answer.fill('需要确认最新的固定成本。')
+    await click('预览判断')
+    await click('用新版重新对照')
+    await click('预览判断')
+    await page.getByRole('heading',{name:'复算依据已变化'}).waitFor()
+    await snap('formula-change')
+    await click('用新版重新复算')
+    assert.deepEqual(await page.locator('output').allTextContents(),['140','80'])
+    assert.equal(await answer.inputValue(),'需要确认最新的固定成本。')
+    await click('代入 20')
+    assert.deepEqual(await page.locator('output').allTextContents(),['190','160'])
+    await answer.fill('采用修订的固定成本，20 件时外购更低。')
+    await click('预览判断')
+    await click('存入判断册')
+    await page.locator('dialog .judgment').waitFor()
+    const all=(await index()).entries.filter(x=>x.kind==='judgment')
+    assert.equal(all.length,2)
+    assert.ok(all.some(x=>x.calculation.includes('自制 = 40 +')))
+    assert.ok(all.some(x=>x.calculation.includes('自制 = 90 +') && x.calculation.includes('190')))
+    assert.equal(await readFile(file,'utf8'),changed)
+    await click('关闭')
+    console.log('通过：草稿复算与外部改写相遇，保留草稿，由本人选择新版重新复算')
   } finally {await service.close()}
 }

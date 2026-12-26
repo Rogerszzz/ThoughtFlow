@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { normalize, roles, hash, uuid, guard, checkId, checkText, localStamp } from './format.mjs'
-import { createNew } from './disk.mjs'
+import { createNew, directory, utf8 } from './disk.mjs'
 
 const labels={origin:'原问题',related:'参照',given:'题面',supports:'支持',against:'反例',context:'条件',corrects:'修订',open:'待核实',judgment:'过去的判断'}
 const fields=[
@@ -79,6 +79,11 @@ export async function saveJudgment(lib,data) {
   const parsed=readJudgment(result.file,result.markdown)
   guard(parsed.entries.length && !parsed.warnings.length,'无法识别判断，请检查正文和引用。')
   await lib.verify()
-  await createNew(join(lib.root,result.file),result.markdown)
+  await directory(join(lib.root,'判断'))
+  const path=join(lib.root,result.file)
+  await createNew(path,result.markdown)
+  await lib.verify()
+  await directory(join(lib.root,'判断'))
+  guard(hash(await utf8(path))===data.revision,'落盘后判断文件有变化，未能确认保存。请核对磁盘原文后重试。',409)
   return parsed.entries[0]
 }
