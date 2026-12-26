@@ -3,9 +3,15 @@ import { roles, guard, checkId, uuid, localStamp } from './format.mjs'
 import { join } from 'node:path'
 const actions=[...roles,'dismiss','reset']
 const filename='对照关系.jsonl'
-export async function links(root,warnings) {
+export async function links(root,warnings,strict=false) {
   const latest=new Map()
-  const lines=(await utf8(join(root,filename))).split('\n')
+  let lines
+  try { lines=(await utf8(join(root,filename))).split('\n') }
+  catch (e) {
+    if(strict) throw e
+    warnings.push(filename+' 无法读取，请检查编码或权限。原始 Markdown 仍然可用。')
+    return []
+  }
   let bad=0
   for(const line of lines) {
     if(!line.trim()) continue
@@ -16,6 +22,7 @@ export async function links(root,warnings) {
     } catch { bad++ }
   }
   if(bad) warnings.push(`对照关系中有 ${bad} 行无法读取，未修改文件。`)
+  if(strict) guard(!bad,'对照关系有异常行，请先检查对照关系.jsonl 文件。',409)
   return [...latest.values()]
 }
 export async function link(lib,data) {
@@ -26,6 +33,10 @@ export async function link(lib,data) {
   const y=lib.requireSource(entries,b,bRev)
   guard(x.kind==='note' && y.kind==='note','判断笔记保留原有的引用关系')
   const event={a,b,aRev,bRev,role,at:localStamp(lib.clock())}
-  await append(join(lib.root,filename),'\n'+JSON.stringify(event)+'\n')
+  await lib.verify()
+  await links(lib.root,[],true)
+  const path=join(lib.root,filename)
+  const dataOnDisk=await utf8(path)
+  await append(path,(dataOnDisk&&!dataOnDisk.endsWith('\n')?'\n':'')+JSON.stringify(event)+'\n')
   return event
 }

@@ -8,6 +8,7 @@ import { prepareRoot } from './disk.mjs'
 import { example } from './example.mjs'
 import { link } from './links.mjs'
 import { preview, saveJudgment } from './judgments.mjs'
+import { reserve } from './instance.mjs'
 
 const app = fileURLToPath(new URL('../app/', import.meta.url))
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8',
@@ -48,7 +49,7 @@ async function handle(req, res, libraries, port) {
     const lib = await libraries[scope]()
     guard(lib, '没有这个资料库', 404)
     if (req.method === 'GET' && action === 'index') {
-      return send(res, 200, await lib.run(x => x.index(url.searchParams.has('refresh'))))
+      return send(res, 200, await lib.run(x => x.index(url.searchParams.has('refresh'),url.searchParams.get('known'))))
     }
     guard(req.method === 'POST', '不支持的请求方式', 405)
     const data = await payload(req, origin)
@@ -76,6 +77,11 @@ async function bind(server, port) {
 export async function serve({ data, port, clock } = {}) {
   guard(!port || (Number.isInteger(port) && port >= 18100 && port <= 18199), '端口应在 18100–18199 之间')
   const { root } = await prepareRoot(data)
+  const release = await reserve(root)
+  try { return await start(root,port,clock,release) }
+  catch(e) { await release(); throw e }
+}
+async function start(root,port,clock,release) {
   const personal = await openLibrary(join(root, 'personal'), 'personal', clock)
   let demo
   const libraries = { personal:()=>personal, demo:()=>demo ??= example(root,clock) }
@@ -94,7 +100,9 @@ export async function serve({ data, port, clock } = {}) {
       if (['EADDRINUSE','EACCES'].includes(error.code)) continue
       throw error
     }
-    return { root, url:'http://127.0.0.1:' + n, close:() => new Promise(done => server.close(done)) }
+    let stopping
+    const close=()=>stopping ??= new Promise(done=>server.close(done)).then(release)
+    return { root, url:'http://127.0.0.1:' + n, close }
   }
   throw new Problem(409, '端口已占用。请省略 --port 或选择 18100–18199 内的其他空闲端口。')
 }

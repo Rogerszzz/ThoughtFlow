@@ -10,7 +10,7 @@ const shell = $('#shell'), modal = $('#modal')
 const demo = location.pathname.startsWith('/demo')
 const scope = demo ? 'demo' : 'personal'
 const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, filter:'', max:30, preview:false,
-  demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null }
+  demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null, parked:[], queued:false }
 const find = id => state.recall.byId.get(id)
 let toastTimer
 function toast(message, error=false, undo='') {
@@ -77,40 +77,62 @@ function render(focus=false) {
   }
   document.title=($('main h1')?.textContent||'随手记')+' · 折页'+(demo?' · 演示':'')
 }
-async function reload(force=false) {
-  const data=await api('index'+(force?'?refresh=1':''))
+let interaction=0
+async function reload(force=false,background=false) {
+  const at=++interaction
+  const data=await api('index'+(force?'?refresh=1':background&&state.version?'?known='+state.version:''))
   if(state.library && data.library!==state.library) throw new Error('资料库已切换。请先复制草稿，再刷新本页。')
+  if(data.unchanged || (background && at!==interaction)) return false
   Object.assign(state, data)
   derive()
+  return true
 }
 function inputChanged() {
   const el=$('#entry')
   state.draft=el.value
   el.style.height='auto'
   el.style.height=Math.min(360,Math.max(102,el.scrollHeight+1))+'px'
-  $('#submit').disabled=state.sending || !state.draft.trim()
+  $('#submit').disabled=!state.draft.trim()
 }
 async function record() {
-  if(state.sending || !state.draft.trim()) return
+  if(!state.draft.trim()) return
+  if(state.sending) {state.queued=true;return}
+  ++interaction
   const text=state.draft
+  const reply=state.reply
   const {item:ref,role}=state.reply||{}
   if(state.pending?.text!==text || state.pending?.ref!==ref?.id || state.pending?.role!==role || state.pending?.rev!==ref?.rev)
     state.pending={id:crypto.randomUUID(),text,ref:ref?.id,role,rev:ref?.rev}
   state.sending=true
-  $('#submit').disabled=true
+  state.draft=''
+  state.reply=null
+  if(state.preview) togglePreview()
+  $('#entry').value=''
+  $('#entry').focus({preventScroll:true})
+  $('#compose .reply')?.remove()
+  inputChanged()
   try {
     const item=await api('record',state.pending)
-    if(state.draft===text) state.draft=''
     state.pending=null
-    state.preview=false
-    state.reply=null
     state.cueIndex=0
     state.now=item.at
+    state.version=''
     state.entries=[item,...state.entries.filter(x=>x.id!==item.id)]
     derive()
-    render(true)
+    if(!state.studying && !modal.open && state.page==='journal' && $('#entry')) {
+      const area=$('#entry')
+      const focus=area===document.activeElement
+      const [start,end]=[area.selectionStart,area.selectionEnd]
+      render(focus)
+      if(focus) $('#entry').setSelectionRange(start,end)
+    }
     toast('已存至 '+item.file)
   } catch(e) {
+    state.queued=false
+    if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
+    state.draft=text
+    state.reply=reply
+    if(!state.studying) {state.page='journal';state.guide=false;render(true)}
     if(!e.changed) throw e
     state.conflict=e.current
     dialog('原话已在外部修改',`<p>磁盘内容没有被覆盖，你的补记也留在输入框里。</p>
@@ -119,6 +141,10 @@ async function record() {
   } finally {
     state.sending=false
     if($('#entry')) inputChanged()
+    if(state.queued && $('#entry')) {
+      state.queued=false
+      queueMicrotask(()=>record().catch(report))
+    }
   }
 }
 function insert(before,after,sample='') {
@@ -189,6 +215,12 @@ const actions={
   refresh:async()=>{await reload(true);modal.close();render();toast('已从磁盘重新读取')},
   more:()=>{state.max+=30;$('#list').innerHTML=timeline(state)},
   reply:id=>{modal.close();state.reply={item:find(id),role:'related'};state.guide=false;page('journal')},
+  parked:()=>{
+    const other=state.parked.shift()
+    if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
+    state.draft=other.text;state.reply=other.reply
+    render(true)
+  },
   'cancel-reply':()=>{state.reply=null;render(true)},
   detach:()=>{modal.close();state.reply=null;render(true)},
   'replace-ref':async()=>{await reload(true);state.reply.item=state.conflict;modal.close();render(true)},
@@ -219,17 +251,17 @@ document.addEventListener('keydown',e=>{
   }
 })
 window.addEventListener('beforeunload',e=>{
-  if(state.draft.trim()||study.dirty()){e.preventDefault();e.returnValue=true}
+  if(state.sending||state.parked.length||state.draft.trim()||study.dirty()){e.preventDefault();e.returnValue=true}
 })
 window.addEventListener('focus',async()=>{
   if(!state.library || state.studying || state.sending || modal.open || state.preview) return
-  const before=state.entries
   const focused=$('#entry')===document.activeElement
   try {
-    await reload()
-    if(!state.studying&&!state.sending&&!modal.open&&!state.preview &&
-       (before.length!==state.entries.length||before.some((x,i)=>x.rev!==state.entries[i].rev))) {
+    const changed=await reload(false,true)
+    if(changed&&!state.studying&&!state.sending&&!modal.open&&!state.preview) {
+      const input=$('#entry'),start=input?.selectionStart,end=input?.selectionEnd
       render(focused)
+      if(focused && $('#entry')) $('#entry').setSelectionRange(start,end)
       toast('已同步磁盘改动')
     }
   } catch(e) {report(e)}

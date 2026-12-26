@@ -2,7 +2,7 @@
 import { lstat, mkdir, open, readdir, readFile, realpath, link, unlink } from 'node:fs/promises'
 import { join, resolve, dirname, parse, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { guard, Problem } from './format.mjs'
+import { guard, Problem, uuid } from './format.mjs'
 
 export async function inspect(path) {
   try { return await lstat(path) } catch (e) {
@@ -73,8 +73,14 @@ export async function prepareRoot(location, kind = 'fold') {
     guard((await readdir(path)).length === 0, '此目录已有其他文件。请另选一个空目录，不会导入或改写已有资料。', 409)
     await createNew(marker, JSON.stringify({ kind, format: 1, id: randomUUID() }) + '\n')
   }
-  let info
-  try { info = JSON.parse(await utf8(marker)) } catch {}
-  guard(info?.kind === kind && info.format === 1 && typeof info.id === 'string', '这个目录不属于当前折页库，已停止读写。', 409)
+  const info = await checkRoot(path,kind)
   return { root: await realpath(path), id: info.id }
+}
+export async function checkRoot(root,kind,id) {
+  await directory(root)
+  let info
+  try { info=JSON.parse(await utf8(join(root,'.fold.json'))) } catch {}
+  guard(info?.kind===kind && info.format===1 && uuid.test(info.id) && (!id || id===info.id),
+    '资料库标记已变化，已停止读写。请找回原目录后重启折页。',409)
+  return info
 }

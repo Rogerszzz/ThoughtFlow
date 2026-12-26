@@ -78,6 +78,7 @@ export async function saveJudgment(lib,data) {
   guard(result.revision===data.revision,'这份预览已失效。请重新预览后再保存。',409)
   const parsed=readJudgment(result.file,result.markdown)
   guard(parsed.entries.length && !parsed.warnings.length,'无法识别判断，请检查正文和引用。')
+  await lib.verify()
   await createNew(join(lib.root,result.file),result.markdown)
   return parsed.entries[0]
 }

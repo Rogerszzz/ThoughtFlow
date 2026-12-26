@@ -84,7 +84,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     const linked=s.recall.links(root.id).sort((a,b)=>a.item.at.localeCompare(b.item.at))
     for(const x of linked) {
       const accepted=!x.stale && !x.reverse && x.role!=='open' && draft.choices.size<8
-      const note=x.stale?'引用后有变化，请核对原话':x.role==='open'?'待核实的说法 · 默认不引用':''
+      const note=x.stale?'关联后原文有变化，请核对再引用':x.role==='open'?'待核实的说法 · 默认不引用':''
       add(x.item,x.reverse||x.stale?'related':x.role,accepted,note)
     }
     // 旧判断的来源可以再次核对。旧版内容仍留在旧判断的快照里。
@@ -217,6 +217,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     dialog('留成一页',`<div class="preview-document">
       <p class="hint">新建一篇判断笔记，引用 ${data.sources.length} 条原话。原文件不会改动。</p>
       <h2>${h(data.question)}</h2>
+      ${data.question!==questionOf(draft.root)?'<p class="hint">保留做预测时的题面。引用快照中会另附当前原话。</p>':''}
       ${section('过去的前提',data.before)}${section('这次的条件',data.condition)}${section('展开前的预测',data.prediction)}
       ${section('目前的判断',data.answer)}${section('只改变一个前提',data.probe)}${section('下次怎么验证',data.next)}
       ${!data.calculation&&bench.source?'<p class="hint">未采用试算值，这次不会写入复算结果。</p>':''}
