@@ -10,7 +10,7 @@ export function fromEvidence(items) {
   }
   return {source:'',id:''}
 }
-import { sweep, scaleFor, unitOf } from './experiment.mjs'
+import { sweep, scaleFor, unitOf, parameterUnit } from './experiment.mjs'
 const fmt=n=>Number(n.toPrecision(11)).toString()
 function numericHints(text) {
   return [...new Set((text.normalize('NFKC').match(/-?(?:\d+\.?\d*|\.\d+)/g)||[]).map(Number).filter(Number.isFinite))].slice(0,4)
@@ -39,7 +39,8 @@ export function createBench(source,condition) {
   let element,base,active,pinned,contrast,scan,error=''
   let unit=unitOf(code)
   const $=selector=>element.querySelector(selector)
-  const describe=result=>result.inputs.map(x=>x.name+' = '+fmt(x.value)).join('，')
+  const inputUnit=name=>{const u=parameterUnit(code,name);return u?' '+u:''}
+  const describe=result=>result.inputs.map(x=>x.name+' = '+fmt(x.value)+inputUnit(x.name)).join('，')
   const equal=(a,b)=>a && b && a.source===b.source
   const unitText=()=>unit?' '+unit:''
   const nameOf=row=>base.inputs[Number(row.dataset.param)].name
@@ -75,7 +76,7 @@ export function createBench(source,condition) {
       const v=active.inputs[i].value
       const {min,max,step}=scaleFor(x.value,v,hints)
       return `<section class="parameter" data-param="${i}">
-        <div class="group"><strong>${h(x.name)}</strong><small>原值 ${fmt(x.value)}${h(unitText())}</small><span class="stretch"></span><input aria-label="${h(x.name)}的数值" class="param-value" type="number" step="any" value="${v}"></div>
+        <div class="group"><strong>${h(x.name)}</strong><small>原值 ${fmt(x.value)}${h(inputUnit(x.name))}</small><span class="stretch"></span><input aria-label="${h(x.name)}的数值" class="param-value" type="number" step="any" value="${v}"></div>
         <input aria-label="调节${h(x.name)}" type="range" min="${min}" max="${max}" step="${step}" value="${v}">
         <div class="number-hints">
           ${hints.length?`<span>条件里的数字</span>${hints.map(n=>`<button type="button" data-set="${n}" title="代入并选入判断">代入 ${n}</button>`).join('')}`:''}
@@ -97,7 +98,7 @@ export function createBench(source,condition) {
   function drawSweep() {
     if(!scan) return
     const [a,b]=scan.names
-    const sample=p=>`<button type="button" data-trial="${p.value}">${fmt(p.value)}${h(unitText())} · ${h(a)} ${h(p.relation)} ${h(b)}</button>`
+    const sample=p=>`<button type="button" data-trial="${p.value}">${fmt(p.value)}${h(inputUnit(scan.key))} · ${h(a)} ${h(p.relation)} ${h(b)}</button>`
     $('.sweep').innerHTML=`<div class="scan">
       <div class="group"><strong>比较结果在哪里变化？</strong><span class="stretch"></span>${tool('hide-sweep','close','收起取样')}</div>
       ${rangeGraphic(scan)}

@@ -6,6 +6,7 @@ import { studySession } from './study.mjs'
 import { sourceActions } from './sources.mjs'
 import { historyOf, rediscover } from './lineage.mjs'
 import { openTrail } from './trail.mjs'
+import { sheet } from './calc.mjs'
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const shell = $('#shell'), modal = $('#modal')
@@ -184,15 +185,46 @@ function reference() {
 }
 function addReference() {
   const text=pathReference($('#ref-path').value,$('#ref-label').value)
+  addText(text)
+}
+function addText(text) {
   const entry=$('#entry')
   const start=entry.selectionStart
-  const prefix=start&&!/\s$/.test(entry.value.slice(0,start))?' ':''
+  const prefix=start&&!/^\s/.test(text)&&!/\s$/.test(entry.value.slice(0,start))?' ':''
   if(entry.value.length+text.length+prefix.length-(entry.selectionEnd-start)>40000) throw new Error('随记太长，请拆成两条再试。')
   modal.close()
   if(state.preview) togglePreview()
   entry.setRangeText(prefix+text,start,entry.selectionEnd,'end')
   entry.focus()
   inputChanged()
+}
+function calcEditor() {
+  const entry=$('#entry')
+  const code=entry.value.slice(entry.selectionStart,entry.selectionEnd).trim()
+  dialog('插入可调算式',`<p>把数字单独放一行，之后就能在「换个条件」里拖动它复算。</p>
+    <label class="field"><span>每行一个等式</span><textarea rows="5" maxlength="16000" id="sheet-input" spellcheck="false" placeholder="数量 = 8&#10;自制 = 24 + 3 * 数量&#10;采购 = 7 * 数量">${h(code)}</textarea></label>
+    <div id="sheet-values" role="status"></div>
+    <p class="hint">支持 + − × ÷ ^、括号、min、max、abs、sqrt。把「# 结果单位：元」单独写一行。参数单位可以写成「件数 = 10 # 单位：件」。单位仅用于显示。</p>
+    <div class="actions">${button('close',null,'取消','flat')}${button('add-calc','plus','插入随记','primary')}</div>`)
+  const input=$('#sheet-input'),out=$('#sheet-values')
+  input.focus()
+  input.oninput=()=>{
+    out.className='hint'
+    try {
+      const {outputs}=sheet(input.value)
+      out.textContent=outputs.length?outputs.map(x=>x.name+' = '+Number(x.value.toPrecision(11))).join('　'):'再写一行使用变量的表达式，看看结果。'
+    } catch(e) {
+      if(input.value.trim()) out.className='warning'
+      out.textContent=input.value.trim()?e.message:''
+    }
+  }
+  input.oninput()
+}
+function addCalc() {
+  const code=$('#sheet-input').value.trim()
+  if(!sheet(code).outputs.length) return toast('至少要有一个含运算或变量的结果。',true)
+  const prefix=$('#entry').selectionStart>0?'\n\n':''
+  addText(prefix+'```calc\n'+code+'\n```\n')
 }
 function correct(id) {
   const item=find(id)
@@ -289,11 +321,15 @@ const actions={
   detach:()=>{modal.close();state.reply=null;render(true)},
   'replace-ref':async()=>{await reload(true);state.reply.item=state.conflict;modal.close();render(true)},
   formula:()=>insert('$','$','F = ma'),
+  calc:calcEditor,'add-calc':addCalc,
   code:()=>insert('\n```\n','\n```\n'),
   link:reference,'add-path':addReference,
   preview:togglePreview
 }
 function report(e) { toast(e.message || '请重试',true) }
+document.addEventListener('mousedown',e=>{
+  if(e.target.closest('[data-action="use-before"]') && !window.getSelection().isCollapsed) e.preventDefault()
+})
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]')
   if(el) Promise.resolve().then(()=>actions[el.dataset.action]?.(el.dataset.id,el)).catch(report)

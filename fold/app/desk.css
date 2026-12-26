@@ -172,3 +172,10 @@ details>pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .ink .katex-display{padding-bottom:.7em}
 .ink .katex-display>.katex{text-align:center}
 .ink th,.ink td{min-width:80px}
+#sheet-input{font:15px/1.8 Consolas,var(--sans)}
+#sheet-values.hint:not(:empty){border-radius:9px;background:#e9f1e8;color:#215342;padding:12px 15px;margin-top:12px;font-size:14px}
+@media(max-width:390px){
+  #compose .composer-bar .tool{padding:5px}
+  .composer-bar .tool svg{width:17px}
+  #submit{padding:9px 12px;gap:6px}
+}

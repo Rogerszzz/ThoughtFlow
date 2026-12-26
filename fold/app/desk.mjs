@@ -33,7 +33,7 @@ function composer(s) {
     <textarea id="entry" aria-label="随手记" rows="3" placeholder="${ref?'补上一条新观察，原话会一直保留。':'此刻，你在想什么？'}" maxlength="40000" spellcheck="false">${h(s.draft)}</textarea>
     <div id="preview" hidden></div>
     <div class="composer-bar">
-      ${tool('formula','formula','插入公式')+tool('code','code','插入代码块')+tool('link','link','引用本地资料')+tool('preview','eye','预览 Markdown')}
+      ${tool('formula','formula','插入公式')+tool('calc','scale','插入可调算式')+tool('code','code','插入代码块')+tool('link','link','引用本地资料')+tool('preview','eye','预览 Markdown')}
       <span class="stretch"></span><kbd>Ctrl ↵</kbd><button class="primary" id="submit" ${s.draft.trim()?'':'disabled'}>${ref?'补记':'记下'} ${icon('save',16)}</button>
     </div>
   </form>`

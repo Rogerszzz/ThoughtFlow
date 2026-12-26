@@ -8,6 +8,8 @@
     "start": "node start.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "test:browser": "node test/browser.mjs",
+    "test:large": "node test/browser.mjs --large",
+    "test:scale": "node test/scale.mjs",
     "vendor": "node vendor.mjs"
   },
   "devDependencies": {

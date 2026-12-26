@@ -39,7 +39,11 @@ export function scaleFor(original,current,hints=[]) {
   return { min,max,step,sweepStep }
 }
 export function unitOf(source) {
-  return source.match(/^\s*#\s*(?:单位|unit)\s*[:：]\s*([^\r\n]{1,20})$/mi)?.[1].trim()||''
+  return source.match(/^[\t ]*#[\t ]*(?:结果单位|单位|unit)[\t ]*[:：][\t ]*([^\r\n]{1,20})$/mi)?.[1].trim()||''
+}
+export function parameterUnit(source,key) {
+  const line=source.split(/\r?\n/).find(line=>line.split(/[=＝]/,1)[0].trim()===key)
+  return line?.match(/#\s*(?:单位|unit)\s*[:：]\s*(.{1,20})$/i)?.[1].trim()||''
 }
 
 export function clauses(raw) {

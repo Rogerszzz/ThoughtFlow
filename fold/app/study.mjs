@@ -11,6 +11,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     const root=s.recall.byId.get(id)
     if(!root) throw new Error('请刷新后再试，原话已不在当前库。')
     modal.close()
+    document.querySelector('#toast').className=''
     const question=questionOf(root)
     draft={
       id:crypto.randomUUID(),root,question,condition,initial:condition,prediction:'',answer:'',next:'',before:'',
@@ -81,7 +82,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     draft.skipped=skip
     draft.open=true
     const root=draft.root
-    if(draft.trigger) add(draft.trigger,'context',true,'从这条新记录开始对照')
+    if(draft.trigger) add(draft.trigger,'related',true,'从这条新记录开始对照')
     const linked=s.recall.links(root.id).sort((a,b)=>a.item.at.localeCompare(b.item.at))
     for(const x of linked) {
       const accepted=!x.stale && !x.reverse && x.role!=='open' && draft.choices.size<8

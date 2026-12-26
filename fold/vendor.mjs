@@ -18,3 +18,11 @@ await writeFile(join(output,'katex.min.css'),css.replace(/,url\([^)]+\.(?:woff|t
 for (const name of await readdir(join(katex,'fonts'))) {
   if (name.endsWith('.woff2')) await copyFile(join(katex,'fonts',name),join(output,'fonts',name))
 }
+const notices=[]
+for(const name of ['entities','linkify-it','mdurl','punycode.js','uc.micro']) {
+  const dir=dep(name)
+  const license=(await readdir(dir)).find(f=>f.startsWith('LICENSE'))
+  const content=await readFile(join(dir,license),'utf8')
+  notices.push(name+'\n\n'+content.replace(/\r\n?/g,'\n').replace(/[ \t]+$/gm,'').trim())
+}
+await writeFile(join(output,'markdown-it.NOTICES.txt'),notices.join('\n\n---\n\n')+'\n')
