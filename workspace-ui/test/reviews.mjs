@@ -55,6 +55,8 @@ export async function exerciseReviews(page, url, folder) {
     const block = prose.locator('pre > code')
     await block.waitFor()
     assert.equal(await block.textContent(), source)
+    assert.ok(await block.locator('.hljs-keyword').count())
+    assert.equal(await prose.locator('.tf-copy').count(), 1)
     const style = await block.evaluate((el) => {
       const code = getComputedStyle(el)
       const pre = getComputedStyle(el.parentElement)

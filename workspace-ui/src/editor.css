@@ -152,6 +152,7 @@ body:has(dialog[open]) {
 }
 .switches {
   padding-block: 10px;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .switch {

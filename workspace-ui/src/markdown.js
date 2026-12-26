@@ -4,9 +4,22 @@ import katex from 'katex'
 import DOMPurify from 'dompurify'
 import { esc } from './ui.js'
 import { imageName } from './images.js'
+import { highlight } from './highlight.js'
+import { codeHeader } from './code-view.js'
+import { fenceLanguage } from './markdown-structure.js'
 
 window.katex = katex
-const md = new MarkdownIt({ html: false, linkify: false, typographer: false })
+const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight })
+// Let the math plugin take precedence over the regular fence renderer.
+for (const kind of ['fence', 'code_block']) {
+  const original = md.renderer.rules[kind]
+  md.renderer.rules[kind] = (tokens, i, options, env, self) => {
+    const token = tokens[i]
+    const tools = codeHeader(fenceLanguage(token.info), env.editable && kind === 'fence')
+    const code = original(tokens, i, options, env, self)
+    return `<div class="tf-code" data-line="${token.map[0]}">${tools}${code}</div>\n`
+  }
+}
 md.use(math.default || math, {
   katex,
   throwOnError: false,
@@ -73,10 +86,10 @@ md.renderer.rules.image = (tokens, i, opts, env) => {
     '" loading="lazy" decoding="async" tabindex="0" role="button">'
 }
 
-export function renderMarkdown(body, node = {}) {
+export function renderMarkdown(body, node = {}, editable = false) {
   const links = new Map((node.links || []).map((r) => [r.syntax + ':' + r.destination, r.target]))
   try {
-    const html = md.render(body, { links, path: node.path, id: node.id || '' })
+    const html = md.render(body, { links, path: node.path, id: node.id || '', editable })
     return DOMPurify.sanitize(html, {
       ADD_ATTR: ['target'],
       FORBID_TAGS: ['form', 'iframe', 'video', 'audio'],

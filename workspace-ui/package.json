@@ -16,6 +16,7 @@
     "d3-force": "3.0.0",
     "diff": "8.0.4",
     "dompurify": "3.5.2",
+    "highlight.js": "11.11.1",
     "katex": "0.16.47",
     "lucide": "0.468.0",
     "markdown-it": "14.4.0",
