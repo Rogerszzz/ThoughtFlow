@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const dayPattern = /^\d{4}-\d\d-\d\d$/
-const marker = /^## (\d\d:\d\d:\d\d) <!-- fold:([0-9a-f-]+)(?: ([a-z]+):([0-9a-f-]+))? -->[ \t]*\r?$/gm
+const marker = /^## (\d\d:\d\d:\d\d) <!-- fold:([0-9a-f-]+)(?: ([a-z]+):([0-9a-f-]+)(?:@([0-9a-f]{64}))?)? -->[ \t]*\r?$/gm
 export const roles = ['related', 'given', 'supports', 'against', 'context', 'corrects', 'open']
 const pad = n => String(n).padStart(2, '0')
 export function localStamp(now = new Date()) {
@@ -32,9 +32,9 @@ export function checkText(text, max = 40000, optional = false) {
   guard(!text.includes('\0') && !/<!--\s*fold[:/-]/i.test(text), '请移除保留的 fold 标记或空字符')
   return text
 }
-export function journalBlock({ id, at, text, ref, role }, first, eol = '\n') {
+export function journalBlock({ id, at, text, ref, role, refRev }, first, eol = '\n') {
   const prefix = first ? '# ' + at.slice(0, 10) : ''
-  const link = ref ? ` ${role}:${ref}` : ''
+  const link = ref ? ` ${role}:${ref}${refRev?'@'+refRev:''}` : ''
   return `${prefix}\n\n## ${at.slice(11)} <!-- fold:${id}${link} -->\n\n${text}\n`.replaceAll('\n', eol)
 }
 export function readJournal(file, data) {
@@ -51,7 +51,7 @@ export function readJournal(file, data) {
       warnings.push(file + ' 存在空记录或不完整的时间标记，请核对原文件')
       continue
     }
-    const link = m[3] && roles.includes(m[3]) && uuid.test(m[4]) ? {role:m[3], ref:m[4]} : {}
+    const link = m[3] && roles.includes(m[3]) && uuid.test(m[4]) ? {role:m[3], ref:m[4],refRev:m[5]} : {}
     entries.push({ id: m[2], at: date + 'T' + m[1], text, kind: 'note', file, rev: hash(m[0] + '\n' + text), ...link })
   }
   return { entries, warnings }

@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import { serve } from '../lib/server.mjs'
 import { challenges } from './challenges.mjs'
 import { technical } from './technical.mjs'
+import { crossing } from './bridge.mjs'
+import { largeBrowser } from './large-browser.mjs'
 
 const work = fileURLToPath(new URL('../.checks/', import.meta.url))
 await mkdir(work, {recursive:true})
@@ -143,6 +145,8 @@ try {
   await service.close()
   await challenges({page,run,snap,click})
   await technical({page,run,snap,click})
+  await crossing({page,run,snap,click})
+  if(process.argv.includes('--large')) await largeBrowser({page,run,snap,click})
   assert.deepEqual(errors,[])
 } catch(error) {
   await snap('failure').catch(()=>{})

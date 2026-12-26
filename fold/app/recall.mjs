@@ -53,7 +53,7 @@ export function createRecall(entries, events=[]) {
   const connections=new Map()
   const graph=new Map()
   for(const item of entries) {
-    if(item.ref) connections.set(pairKey(item.id,item.ref), {a:item.ref,b:item.id,role:item.role})
+    if(item.ref) connections.set(pairKey(item.id,item.ref), {a:item.ref,b:item.id,role:item.role,aRev:item.refRev})
     if(item.kind==='judgment') for(const ref of item.sources) connections.set(pairKey(item.id,ref.id), {a:ref.id,b:item.id,role:'judgment',aRev:ref.rev})
   }
   for(const event of events) connections.set(pairKey(event.a,event.b),event)
@@ -97,5 +97,30 @@ export function createRecall(entries, events=[]) {
     }
     return result.sort((a,b)=>b.score-a.score || b.item.at.localeCompare(a.item.at)).slice(0,limit)
   }
-  return {links,matches,byId}
+  // 只沿作者确认过的一段关系回溯，避免让算法自己的联想继续传递。
+  function echo(latest) {
+    if(!latest || latest.ref) return null
+    const hits=matches(latest,10)
+    const available=x=>{
+      const edge=connections.get(pairKey(latest.id,x.id))
+      return latest.id!==x.id&&(!edge||edge.role==='reset')&&
+        !links(x.id).some(k=>k.role==='corrects'&&!k.reverse&&!k.stale)
+    }
+    const pool=[]
+    for(const hit of hits) {
+      const other=hit.item
+      if(!available(other)) continue
+      if(other.kind==='note') pool.push({...hit,latest})
+      if(other.kind==='note' && hit.question) continue
+      for(const edge of links(other.id)) {
+        if(edge.stale || edge.role==='open'||edge.role==='corrects'||edge.item.kind!=='note') continue
+        if(other.kind==='judgment'&&other.sources[0]?.id!==edge.item.id) continue
+        if(!available(edge.item)||!questionOf(edge.item)) continue
+        if(hits.some(x=>x.item.id===edge.item.id)) continue
+        pool.push({...hit,latest,item:edge.item,question:questionOf(edge.item),via:other,role:edge.role,score:hit.score*1.12})
+      }
+    }
+    return pool.sort((a,b)=>b.score-a.score)[0]||null
+  }
+  return {links,matches,byId,echo}
 }

@@ -122,7 +122,7 @@ class Library {
     if (data.ref) {
       guard(roles.includes(data.role), '请选择这条补记与原话的关系')
       this.requireSource(entries, data.ref, data.rev)
-      Object.assign(item, {ref:data.ref, role:data.role})
+      Object.assign(item, {ref:data.ref, role:data.role, refRev:data.rev})
     }
     const file = journal + '/' + at.slice(0,10) + '.md'
     const path = join(this.root, file)

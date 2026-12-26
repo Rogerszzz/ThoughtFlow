@@ -11,7 +11,7 @@ const date = at => {
 const brand=`<div class="logo"><img src="/mark.svg" alt="" width="37" height="37"><strong>折页</strong></div>`
 function navigation(s) {
   const pages=[['journal','write'],['questions','question'],['book','book']]
-  const roots=s.entries.filter(x=>x.kind==='note' && questionOf(x) && s.recall.links(x.id).length)
+  const roots=s.questions.filter(x=>s.recall.links(x.id).length)
   return `<aside id="rail">
     ${brand}
     <nav aria-label="主导航">
@@ -56,7 +56,7 @@ function blankCover() {
 }
 function cover(s) {
   const item=s.page==='book'?s.entries.find(x=>x.kind==='judgment'):s.cue
-  if(s.entries.length===1&&s.page==='journal') {
+  if(s.entries.length===1&&s.page==='journal'&&s.entries[0].at.slice(0,10)===s.now.slice(0,10)) {
     const only=s.entries[0]
     return `<span class="eyebrow">${icon('check',17)} 原话已保存</span>
       <h2>可以在 VS Code 打开</h2><p>${h(only.file)}</p>
@@ -80,10 +80,14 @@ function hint(s) {
   const tip=s.tip
   if(!tip) return ''
   const other=tip.item
+  const why=tip.via?'你把这条线索和上面的问题放在了一起。':'这两句有共同词，是否相关由你判断。'
   return `<section class="recall">
-    <div class="eyebrow">${icon('link',16)} ${dayLabel(other.at,s.now)}也提到「${h(tip.words.join('、'))}」${tool('dismiss','close','忽略这次关联',other.id)}</div>
-    <p>${closeText(questionOf(other)||other.text,120)}</p>
-    <div class="group">${button('compare-tip','split','对照两句','light',other.id)}${button('choose-tip',null,'手选原话','quiet',tip.latest.id)}</div>
+    <div class="eyebrow">${icon('history',16)} ${dayLabel(other.at,s.now)}的${questionOf(other)?'问题':'原话'}${tool('dismiss','close','忽略这次关联',other.id)}</div>
+    <h2>${closeText(questionOf(other)||other.text,112)}</h2>
+    <p>${tip.via?'沿着':'也提到'}「${h(tip.words.join('、'))}」${tip.via?'找到了这条线索。':''}</p>
+    ${tip.via?`<button class="bridge" data-action="${tip.via.kind==='judgment'?'judgment':'thread'}" data-id="${tip.via.id}"><small>${icon('link',14)} ${stamp(tip.via).slice(0,10)} · 看出处</small>${closeText(tip.via.text,86)}</button>`:''}
+    <p>${why}</p>
+    <div class="cover-actions">${questionOf(other)?button('study-tip','split','先做判断','primary',other.id):''}${button('compare-tip',null,'对照两句','light',other.id)}${button('choose-tip',null,'手选原话','quiet',tip.latest.id)}</div>
   </section>`
 }
 export function row(s,item,showDate=false) {
@@ -131,18 +135,20 @@ function question(s,x) {
   </article>`
 }
 export function timeline(s) {
-  const items=s.page==='questions'?s.questions:s.entries.filter(x=>x.kind===(s.page==='book'?'judgment':'note'))
+  const items=s.page==='questions'?s.questions:s.page==='book'?s.book:s.notes
   if(!items.length) return empty(s)
   const entries=s.filter?searchItems(items,s.filter):items
   if(!entries.length) return '<p class="first">没有匹配的记录，换个词试试。</p>'
   let day=''
-  return entries.slice(0,s.max).map(x=>{
+  if(s.offset>=entries.length) s.offset=0
+  const recent=s.offset>0?`<div class="pager">${button('newest','up','回到最新','quiet')}${button('newer','back','较新的记录','quiet')}</div>`:''
+  return recent+entries.slice(s.offset,s.offset+s.max).map(x=>{
     if(s.page==='questions') return question(s,x)
     const key=x.at.slice(0,10)
     const title=key===day?'':`<h3 class="day">${key===s.now.slice(0,10)?'今天':key.replaceAll('-',' / ')}</h3>`
     day=key
     return title+row(s,x)
-  }).join('')+(entries.length>s.max?button('more','down','更早的记录','light load'):'')
+  }).join('')+(entries.length>s.offset+s.max?button('more','down','更早的记录','light load'):'')
 }
 function demoIntro(s) {
   const scenario=s.scenarios?.[s.scenario]
@@ -162,15 +168,16 @@ function demoIntro(s) {
 export function desk(s) {
   const guide=s.demo && s.page==='journal' && s.guide && s.scenarios?.length
   const heading=guide?'用五分钟，走过三周':titles[s.page]
+  const suggest=s.page==='journal' && !guide && s.tip && !s.reply
   const side=guide?`<span class="eyebrow">${icon('fold',17)} 折页演练</span><h2>先想，再翻开。</h2><p>所有情境都来自虚构的跨日记录。你的练习只保存在演示库。</p>${button('unguided','write','自由试用演示库','light')}`:cover(s)
   return `${navigation(s)}<main>${s.demo?`<div class="demo-line">${icon('play',16)} 虚构演示库 <a href="/">回到个人库 ${icon('next',15)}</a></div>`:''}
     <div class="top"><h1>${heading}</h1>${s.page==='journal'&&!guide?`<div class="date">${date(s.now)}</div>`:''}
     ${s.demo && !guide?button('guided','play','继续演练','light'):''}</div>
     ${s.warnings.map(w=>`<p class="warning">${h(w)}</p>`).join('')}
-    <div class="grid"><section id="paper">
-      ${guide?demoIntro(s):`${s.page==='journal'?composer(s)+hint(s):`<input class="filter" type="search" id="filter" aria-label="筛选${heading}" placeholder="筛选${heading}…" value="${h(s.filter)}">`}<div id="list">${timeline(s)}</div>`}
+    <div class="grid ${suggest?'has-recall':''}"><section id="paper">
+      ${guide?demoIntro(s):`${s.page==='journal'?composer(s):`<input class="filter" type="search" id="filter" aria-label="筛选${heading}" placeholder="筛选${heading}…" value="${h(s.filter)}">`}<div id="list">${timeline(s)}</div>`}
     </section>
-    <aside id="side"><section class="cover"><img src="/hills.svg" alt="" width="420" height="194"><div class="cover-inner">${side}</div></section></aside>
+    <aside id="side"><section class="cover"><img src="/hills.svg" alt="" width="420" height="194"><div class="cover-inner">${suggest?hint(s):side}</div></section></aside>
     </div>
   </main>`
 }

@@ -81,6 +81,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     draft.skipped=skip
     draft.open=true
     const root=draft.root
+    if(draft.trigger) add(draft.trigger,'context',true,'从这条新记录开始对照')
     const linked=s.recall.links(root.id).sort((a,b)=>a.item.at.localeCompare(b.item.at))
     for(const x of linked) {
       const accepted=!x.stale && !x.reverse && x.role!=='open' && draft.choices.size<8
@@ -242,7 +243,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       await refresh()
       modal.close()
       leave(true)
-      s.page='book';s.max=30;s.filter=''
+      s.page='book';s.max=30;s.offset=0;s.filter=''
       render()
       showJudgment(item.id,true)
     } catch(e) {conflict(e)} finally {saving=false}
@@ -262,6 +263,11 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
   }
   const actions={
     study:id=>begin(id),
+    'study-tip':()=>{
+      const {item,latest}=s.tip
+      begin(item.id,latest.text.length<=4000?latest.text:'')
+      draft.trigger=latest
+    },
     try:id=>begin(id,s.scenarios[s.scenario].change,true),
     leave:()=>leave(), discard:()=>leave(true),
     'rename-question':(_,el)=>{

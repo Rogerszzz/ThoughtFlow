@@ -11,7 +11,7 @@ const $ = (selector, root = document) => root.querySelector(selector)
 const shell = $('#shell'), modal = $('#modal')
 const demo = location.pathname.startsWith('/demo')
 const scope = demo ? 'demo' : 'personal'
-const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, filter:'', max:30, preview:false,
+const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, filter:'', max:30, offset:0, preview:false,
   demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null, parked:[], queued:false }
 const find = id => state.recall.byId.get(id)
 let toastTimer
@@ -62,11 +62,13 @@ function derive() {
   s.recall=createRecall(s.entries,s.events)
   s.history=historyOf(s.entries)
   const notes=s.entries.filter(x=>x.kind==='note')
+  s.notes=notes
+  s.book=s.entries.filter(x=>x.kind==='judgment')
   s.questions=notes.filter(x=>questionOf(x)&&!s.recall.links(x.id).some(y=>y.role==='corrects'&&!y.reverse))
   const latest=notes[0]
-  const tip=latest && !latest.ref && s.recall.matches(latest,4).find(x=>x.item.kind==='note')
-  s.tip=tip?{...tip,latest}:null
+  s.tip=s.recall.echo(latest)
   const muted=new Set(s.events.filter(e=>e.role==='dismiss'&&(e.a===latest?.id||e.b===latest?.id)).map(e=>e.a===latest?.id?e.b:e.a))
+  if(muted.size) s.tip=null
   s.queue=rediscover(s).filter(x=>x.q.id!==s.tip?.item.id&&!muted.has(x.q.id))
   s.cueIndex=s.queue.length?s.cueIndex%s.queue.length:0
   s.cue=s.queue[s.cueIndex]?.q
@@ -127,6 +129,7 @@ async function record(approved=false) {
     const item=await api('record',state.pending)
     state.pending=null
     state.cueIndex=0
+    state.offset=0
     state.now=item.at
     state.version=''
     state.entries=[item,...state.entries.filter(x=>x.id!==item.id)]
@@ -231,6 +234,7 @@ function search() {
 function page(key) {
   state.page=key
   state.max=30
+  state.offset=0
   state.filter=''
   render(key==='journal')
   window.scrollTo({top:0})
@@ -240,7 +244,7 @@ function go(id) {
   state.guide=false
   state.page='journal'
   state.filter=''
-  state.max=Math.max(state.max,state.entries.findIndex(x=>x.id===id)+1)
+  state.offset=Math.max(0,state.notes.findIndex(x=>x.id===id)-3)
   render()
   const el=$('#n-'+id)
   el?.scrollIntoView({block:'center'})
@@ -249,6 +253,11 @@ function go(id) {
 const common={s:state,shell,modal,dialog,api,toast,render,refresh:reload}
 const sources=sourceActions({...common,go})
 const study=studySession({...common,picker:sources.picker,showJudgment:sources.actions.judgment})
+function moveList(offset) {
+  state.offset=Math.max(0,offset)
+  $('#list').innerHTML=timeline(state)
+  $('#list').scrollIntoView({block:'start'})
+}
 const actions={
   ...sources.actions, ...study.actions,
   close:()=>modal.close(),
@@ -266,7 +275,9 @@ const actions={
   'copy-path':async()=>{await navigator.clipboard.writeText($('.filepath').textContent);toast('路径已复制')},
   'copy-ref':async text=>{await navigator.clipboard.writeText(text);toast('资料路径已复制')},
   refresh:async()=>{await reload(true);modal.close();render();toast('已从磁盘重新读取')},
-  more:()=>{state.max+=30;$('#list').innerHTML=timeline(state)},
+  more:()=>moveList(state.offset+state.max),
+  newer:()=>moveList(state.offset-state.max),
+  newest:()=>moveList(0),
   reply:id=>{modal.close();state.reply={item:find(id),role:'related'};state.guide=false;page('journal')},
   parked:()=>{
     const other=state.parked.shift()
@@ -289,7 +300,7 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('input',e=>{
   if(e.target.id==='entry') inputChanged()
-  if(e.target.id==='filter') {state.filter=e.target.value;state.max=30;$('#list').innerHTML=timeline(state)}
+  if(e.target.id==='filter') {state.filter=e.target.value;state.offset=0;$('#list').innerHTML=timeline(state)}
   if(e.target.dataset.role==='reply') {
     state.reply.role=e.target.value
     $('#role-tip').textContent=roleTip(state.reply.role)

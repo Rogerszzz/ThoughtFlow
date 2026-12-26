@@ -100,7 +100,9 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
   const actions={
     thread,judgment,
     'choose-tip':id=>picker(id,other=>compare(find(id),other),s.entries.filter(x=>x.kind==='judgment').map(x=>x.id)),
-    'compare-tip':()=>compare(s.tip.item,s.tip.latest,'related',`两句都提到「${s.tip.words.join('、')}」。这只是字面线索，关系由你判断。`),
+    'compare-tip':()=>compare(s.tip.item,s.tip.latest,'related',s.tip.via?
+      `中间线索来自 ${stamp(s.tip.via)} 的记录「${s.tip.via.text.slice(0,150)}」。当时你把它与旧问题放在一起。`:
+      `两句都提到「${s.tip.words.join('、')}」。这只是字面线索，关系由你判断。`),
     compare:key=>{
       const [id,other]=key.split(':')
       const edge=s.recall.links(id).find(x=>x.item.id===other)
