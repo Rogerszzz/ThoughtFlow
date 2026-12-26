@@ -1,0 +1,85 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { join, resolve, sep } from 'node:path'
+import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { openLibrary } from '../lib/library.mjs'
+import { serve } from '../lib/server.mjs'
+
+async function sandbox(t) {
+  const base = resolve(tmpdir())
+  const dir = await mkdtemp(join(base,'fold-虚构 演练-'))
+  t.after(async () => {
+    assert.ok(resolve(dir).startsWith(base + sep + 'fold-虚构 演练-'))
+    await rm(dir, {recursive:true, force:true, maxRetries:5})
+  })
+  return dir
+}
+const phrase = '动作结束得更早，下一步就一定能开始得更早吗？'
+test('空库、按日合并、重启、跨午夜，可直接读 Markdown', async t => {
+  const root = await sandbox(t)
+  let now = new Date(2026, 4, 11, 23, 59, 59)
+  const lib = await openLibrary(root, 'personal', () => now)
+  assert.deepEqual((await lib.index()).entries, [])
+  const one = await lib.record({ id: randomUUID(), text:phrase })
+  const two = await lib.record({ id: randomUUID(), text:'```c\n## 不是标记\n```\n$F=ma$ 🛠️' })
+  assert.equal(one.file, '随记/2026-05-11.md')
+  assert.equal(one.file, two.file)
+  assert.ok((await readFile(join(root, one.file), 'utf8')).includes(phrase))
+  now = new Date(2026,4,12,0,0,1)
+  const three = await lib.record({ id:randomUUID(), text:'再想一下' })
+  const reopened = await openLibrary(root, 'personal')
+  assert.deepEqual((await reopened.index()).entries.map(x=>x.id), [three.id,two.id,one.id])
+  assert.equal(three.file, '随记/2026-05-12.md')
+})
+test('重试去重、同一毫秒内的并发追加、外部 CRLF 与 BOM', async t => {
+  const root = await sandbox(t)
+  const lib = await openLibrary(root,'personal')
+  const msg = {id:randomUUID(), text:phrase}
+  const one = await lib.record(msg)
+  const path = join(root, one.file)
+  const original = '\ufeff' + (await readFile(path,'utf8')).replaceAll('\n','\r\n')
+  await writeFile(path, original)
+  await Promise.all([msg,...Array.from({length:24}, (_,i)=>({id:randomUUID(),text:'记录 '+i}))].map(item=>lib.run(x=>x.record(item))))
+  assert.equal((await lib.index()).entries.length,25)
+  assert.ok((await readFile(path,'utf8')).startsWith(original))
+  await assert.rejects(lib.record({...msg,text:'写错了'}),{status:409})
+})
+test('源文件先改过时，旧版本不能补写；草稿可独立另存', async t=>{
+  const root=await sandbox(t)
+  const lib=await openLibrary(root,'personal')
+  const note=await lib.record({id:randomUUID(),text:phrase})
+  const path=join(root,note.file)
+  const outside=(await readFile(path,'utf8')).replace(phrase,'外部修订')
+  await writeFile(path,outside)
+  const draft={id:randomUUID(), text:'我的草稿'}
+  await assert.rejects(lib.record({...draft,ref:note.id,rev:note.rev,role:'corrects'}),{status:409})
+  assert.equal(await readFile(path,'utf8'),outside)
+  await lib.record(draft)
+  assert.ok((await readFile(path,'utf8')).startsWith(outside))
+})
+test('拒绝现有未知目录，拒绝把演示库当作个人库',async t=>{
+  const root=await sandbox(t)
+  await mkdir(join(root,'原有内容'))
+  await assert.rejects(openLibrary(root,'personal'),{status:409})
+  const sub=join(root,'新目录')
+  await openLibrary(sub,'demo')
+  await assert.rejects(openLibrary(sub,'personal'),{status:409})
+})
+test('本机服务端口冲突时顺延，拦截跨站和跨库写入',async t=>{
+  const a=await serve({data:await sandbox(t)})
+  t.after(()=>a.close())
+  const b=await serve({data:await sandbox(t)})
+  t.after(()=>b.close())
+  assert.match(a.url,/^http:\/\/127\.0\.0\.1:181\d\d$/)
+  assert.notEqual(a.url,b.url)
+  const api=a.url+'/api/personal/'
+  const {library}=await (await fetch(api+'index')).json()
+  const send=(origin,id=library)=>fetch(api+'record',{method:'POST', headers:{origin,'content-type':'application/json','x-fold':'1'}, body:JSON.stringify({id:randomUUID(),text:phrase,library:id})})
+  assert.equal((await send(b.url)).status,403)
+  assert.equal((await send(a.url,'wrong')).status,409)
+  assert.equal((await send(a.url)).status,200)
+  assert.equal((await (await fetch(api+'index')).json()).entries.length,1)
+  assert.equal((await (await fetch(b.url+'/api/personal/index')).json()).entries.length,0)
+})

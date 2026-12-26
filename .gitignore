@@ -24,3 +24,11 @@ model.env
 /knowledge/
 /.thoughtflow-workspace.json
 /.venv-02/
+
+# 折页的本地资料、浏览器测试和可重建开发依赖
+/fold/node_modules/
+/fold/.local/
+/fold/.checks/
+/fold/.cache/
+/fold/coverage/
+/fold/test-results/

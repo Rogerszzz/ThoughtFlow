@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 194" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#eef2e8"/><stop offset="1" stop-color="#f7e8cd"/></linearGradient>
+    <linearGradient id="mist" x2="0.26" y2="1"><stop stop-color="#8eb5a0"/><stop offset="1" stop-color="#cdd9b5"/></linearGradient>
+    <linearGradient id="hill" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#407c6f"/><stop offset="1" stop-color="#8bae88"/></linearGradient>
+    <linearGradient id="near" x1="0" y1="1" x2=".65" y2=".3"><stop stop-color="#183f3b"/><stop offset="1" stop-color="#38705d"/></linearGradient>
+    <pattern id="shade" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(36)"><path d="M.2 0v4" stroke="#fff9cd" stroke-opacity=".28" stroke-width=".65"/></pattern>
+    <filter id="grain" x="0%" y="0%" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".74" numOctaves="3" stitchTiles="stitch" result="n"/><feColorMatrix in="n" type="saturate" values="0"/></filter>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h420v194H0z"/>
+  <circle cx="274" cy="70" r="31.8" fill="#ea9162"/>
+  <path d="M0 102 83 77 122 90 169 71 243 95 291 85 335 94 420 59V194H0" fill="#d0dac3"/>
+  <path d="M0 107 51 84 115 103 160 98 217 111 305 78 323 84 377 64 420 68V194H0" fill="url(#mist)"/>
+  <path d="m0 83 73 12 27-6 90 28 77 7 74 21 79-11v60H0" fill="#78a58b"/>
+  <path d="M0 71 71 88l74 38 68 11 53 31H0" fill="url(#hill)"/>
+  <path d="M420 83 375 93 333 88 271 109 231 114 201 133 151 145 110 168 420 164" fill="url(#hill)"/>
+  <path d="m420 83-45 10-42-5-62 21-40 5-30 19-50 12-41 23 310-4" fill="url(#shade)"/>
+  <path d="M64 146q105-8 161-1 81 9 192-8v57H22" fill="#e4e5c8"/>
+  <path d="M49 151q143-8 208 3t144-5M146 157l58-1m18 4h34m-14 5h47m-142 7h74" stroke="#a2bca1" stroke-width="1.2"/>
+  <path d="M0 105 28 118 64 117 139 144 170 162 282 194H0" fill="url(#near)"/>
+  <path d="M0 105 28 118 64 117 139 144 170 162 282 194H0" fill="url(#shade)" opacity=".5"/>
+  <path d="M420 113 363 137 341 138 287 166 240 173 210 194H420" fill="#31594c"/>
+  <path d="m0 142 93 8 83 26 86 18H0" fill="#1c4a43"/>
+  <path d="m97 55 14 1 9 7 8-7 16-5-16 8-8 7-11-8zM159 43l10 1 5 4 6-4 9-3-9 5-6 4-6-4zM139 73h6l5 3 7-3-7 5-5-3z" fill="#234e42"/>
+  <path d="M167 159q30-16 64-11t28-9l-24-7 51-2" stroke="#f9efd1" stroke-width="1.6"/>
+  <path fill="#888" filter="url(#grain)" opacity=".096" d="M0 0h420v194H0z"/>
+</svg>
