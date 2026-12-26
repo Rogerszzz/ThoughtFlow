@@ -95,7 +95,7 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
           ${paragraph(ref.text)}${changed&&current?`<details><summary>比较现在的原文</summary>${paragraph(current.text)}</details>`:''}</section>`
       }).join('')}
       ${linked.length?'<h3 class="day">同一问题的判断</h3>'+linked.map(x=>`<button class="result" data-action="judgment" data-id="${x.item.id}"><small>${stamp(x.item)}</small>${closeText(x.item.answer)}</button>`).join(''):''}
-      </div><footer class="actions sticky">${button('locate','files','磁盘原文','flat',id)}${button('study','split','再换个条件','primary',id)}</footer>`,'wide')
+      </div><footer class="actions sticky">${s.history.trail(id).length>1?button('trail','history','判断沿革','light',id):''}${button('locate','files','磁盘原文','flat',id)}${button('study','split','再换个条件','primary',id)}</footer>`,'wide')
   }
   const actions={
     thread,judgment,

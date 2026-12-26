@@ -46,13 +46,25 @@ function blankCover() {
 }
 function cover(s) {
   const item=s.page==='book'?s.entries.find(x=>x.kind==='judgment'):s.cue
+  if(s.entries.length===1&&s.page==='journal') {
+    const only=s.entries[0]
+    return `<span class="eyebrow">${icon('check',17)} 原话已保存</span>
+      <h2>可以在 VS Code 打开</h2><p>${h(only.file)}</p>
+      <p class="single-tip">下次有新线索，接着写就好。也可以从这句话开始，换一个条件再想。</p>
+      <div class="cover-actions">${button('locate','files','查看文件位置','light',only.id)}</div>`
+  }
+  if(!item && s.entries.length) return `<span class="eyebrow">${icon('link',17)} 原话之间</span>
+    <h2>有联系，也可以自己选。</h2><p>在随记下方点「找对照」，手选另一条。即使两句没有共同词，也能放在一起看。</p>`
   if(!item) return blankCover()
   const question=questionOf(item)
   const count=s.recall.links(item.id).length
-  const copy=question?(count?'先给一个新条件，再展开沿途留下的依据。':'现在可以补一条观察，或给这个问题换一个条件。'):'把这句话留作起点。下次做判断时，可以回来对照。'
-  return `<div class="eyebrow">${icon('history',17)} ${h(dayLabel(item.at,s.now))} · ${question?'再想一次':'第一处线索'} ${s.questions.length>1 && s.page!=='book'?tool('shuffle','retry','换一道问题'):''}</div>
+  const cue=s.page!=='book'&&s.queue[s.cueIndex]
+  const copy=cue?cue.reason:'试试换一个前提，看看原先的判断能否继续用。'
+  const trail=s.history.trail(item.id)
+  return `<div class="eyebrow">${icon('history',17)} ${h(dayLabel(item.at,s.now))} · 再想一次 ${s.queue.length>1 && s.page!=='book'?tool('shuffle','retry','换一道问题'):''}</div>
     <h2>${closeText(question||item.text,78)}</h2><p>${copy}</p>
-    <div class="cover-actions">${button('study','split','换个条件','primary',item.id)}${button(count?'thread':'reply',null,count?'看对照':'补观察','quiet',item.id)}</div>`
+    ${cue?.priority===4?`<details class="stake"><summary>看验证问题</summary><p>${closeText(cue.stake,220)}</p>${button('reply','plus','记录结果','quiet',cue.last.id)}</details>`:''}
+    <div class="cover-actions">${button('study','split','换个条件','primary',cue?.last?.id||item.id)}${trail.length>1?button('trail',null,'看沿革','quiet',item.id):button(count?'thread':'reply',null,count?'看对照':'补观察','quiet',item.id)}</div>`
 }
 function hint(s) {
   const tip=s.tip
@@ -79,7 +91,8 @@ export function row(s,item,showDate=false) {
     ${item.kind==='judgment'?`<h3>${h(item.question)}</h3>${item.condition?`<p class="condition">${closeText(item.condition)}</p>`:''}${paragraph(item.answer)}`:paragraph(item.text)}
     <footer>${item.kind==='judgment'?button('judgment','book','展开判断','quiet',item.id):button('reply','plus','接着记','quiet',item.id)}
       ${button('study','split','换个条件','quiet',item.id)}
-      ${button('thread','link',links.length?links.length+' 条对照':'找对照','quiet',item.id)}
+      ${s.history.trail(item.id).length>1?button('trail','history','判断沿革','quiet',item.id):''}
+      ${s.entries.length>1?button('thread','link',links.length?links.length+' 条对照':'找对照','quiet',item.id):''}
     </footer>
   </article>`
 }
@@ -96,7 +109,8 @@ function question(s,x) {
   return `<article id="n-${x.id}" class="question-row">
     <span class="hint">${stamp(x)} ${links.length?' · '+links.length+' 条对照':''}</span>
     <h3>${h(questionOf(x))}</h3>
-    <div class="group">${button('study','split','换个条件','light',x.id)}${button('thread','link','看对照','quiet',x.id)}${button('reply','plus','接着记','quiet',x.id)}</div>
+    <div class="group">${button('study','split','换个条件','light',x.id)}${button('thread','link','看对照','quiet',x.id)}${button('reply','plus','接着记','quiet',x.id)}
+    ${s.history.trail(x.id).length>1?button('trail','history','判断沿革','quiet',x.id):''}</div>
   </article>`
 }
 export function timeline(s) {

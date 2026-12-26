@@ -88,9 +88,16 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       add(x.item,x.reverse||x.stale?'related':x.role,accepted,note)
     }
     // 旧判断的来源可以再次核对。旧版内容仍留在旧判断的快照里。
-    if(root.kind==='judgment') for(const source of root.sources) {
-      const item=s.recall.byId.get(source.id)
-      if(item) add(item,'related',false,source.rev===item.rev?'曾被引用':'原文已变动')
+    if(root.kind==='judgment') {
+      for(const source of root.sources) {
+        const item=s.recall.byId.get(source.id)
+        if(item) add(item,'related',false,source.rev===item.rev?'曾被引用':'原文已变动')
+      }
+      const first=s.history.origin(root.id)
+      if(first) for(const x of s.recall.links(first.id)) {
+        if(!x.reverse&&x.item.kind==='note') add(x.item,x.stale?'related':x.role,false,
+          x.stale?'与起点关联后已修改':x.item.at>root.at?'上次判断后补充的原话':'起点的其他线索')
+      }
     }
     for(const match of s.recall.matches(root,3)) add(match.item,'related',false,'仅据共同词：'+match.words.join('、'))
     if(linked.length===0 && draft.condition.trim()) {

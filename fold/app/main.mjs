@@ -4,6 +4,8 @@ import { desk, timeline } from './desk.mjs'
 import { createRecall, questionOf, searchItems } from './recall.mjs'
 import { studySession } from './study.mjs'
 import { sourceActions } from './sources.mjs'
+import { historyOf, rediscover } from './lineage.mjs'
+import { openTrail } from './trail.mjs'
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const shell = $('#shell'), modal = $('#modal')
@@ -58,14 +60,16 @@ function locate(item) {
 function derive() {
   const s=state
   s.recall=createRecall(s.entries,s.events)
+  s.history=historyOf(s.entries)
   const notes=s.entries.filter(x=>x.kind==='note')
-  s.questions=notes.filter(questionOf)
+  s.questions=notes.filter(x=>questionOf(x)&&!s.recall.links(x.id).some(y=>y.role==='corrects'&&!y.reverse))
   const latest=notes[0]
   const tip=latest && !latest.ref && s.recall.matches(latest,4).find(x=>x.item.kind==='note')
   s.tip=tip?{...tip,latest}:null
-  s.cueIndex=s.questions.length?s.cueIndex%s.questions.length:0
-  const choice=s.questions[s.cueIndex]
-  s.cue=choice||latest
+  const muted=new Set(s.events.filter(e=>e.role==='dismiss'&&(e.a===latest?.id||e.b===latest?.id)).map(e=>e.a===latest?.id?e.b:e.a))
+  s.queue=rediscover(s).filter(x=>x.q.id!==s.tip?.item.id&&!muted.has(x.q.id))
+  s.cueIndex=s.queue.length?s.cueIndex%s.queue.length:0
+  s.cue=s.queue[s.cueIndex]?.q
 }
 function render(focus=false) {
   if(state.studying) return
@@ -206,6 +210,7 @@ const actions={
   journal:()=>{state.guide=false;page('journal')},
   questions:()=>page('questions'),
   book:()=>page('book'),
+  trail:id=>openTrail(state,dialog,id),
   shuffle:()=>{state.cueIndex++;derive();render()},
   scenario:id=>{state.scenario=Number(id);render()},
   guided:()=>{state.guide=true;page('journal')},
