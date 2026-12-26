@@ -2,11 +2,14 @@ import { join } from 'node:path'
 import { readdir } from 'node:fs/promises'
 import { guard, localStamp, roles, journalBlock, readJournal, checkId, checkText, Problem } from './format.mjs'
 import { directory, prepareRoot, plain, utf8, append } from './disk.mjs'
+import { links } from './links.mjs'
+import { readJudgment } from './judgments.mjs'
 
 const journal = '随记'
 export async function openLibrary(location, name, clock = () => new Date()) {
   const { root, id } = await prepareRoot(location, name)
   await directory(join(root, journal), true)
+  await directory(join(root, '判断'), true)
   return new Library(root, id, clock)
 }
 
@@ -25,12 +28,17 @@ class Library {
   async scan(force = false) {
     await directory(this.root)
     const entries = [], warnings = [], files = new Map()
-    const dir = join(this.root, journal)
-    await directory(dir)
-    const names = (await readdir(dir)).filter(n => /^\d{4}-\d\d-\d\d\.md$/.test(n)).sort()
-    for (const name of names) {
-      const file = journal + '/' + name
-      const path = join(dir, name)
+    const sources = []
+    for(const [folder,pattern,reader] of [
+      [journal,/^\d{4}-\d\d-\d\d\.md$/,readJournal],
+      ['判断',/^\d{4}-\d\d-\d\d-[0-9a-f-]+\.md$/,readJudgment]
+    ]) {
+      const dir=join(this.root,folder)
+      await directory(dir)
+      for(const name of (await readdir(dir)).filter(n=>pattern.test(n)).sort()) sources.push([folder+'/'+name,reader])
+    }
+    for (const [file,reader] of sources) {
+      const path = join(this.root, file)
       try {
         const stat = await plain(path)
         if (!stat) continue
@@ -38,7 +46,7 @@ class Library {
         let cached = this.#cache.get(file)
         if (force || cached?.stamp !== stamp) {
           const data = await utf8(path)
-          cached = { stamp, ...readJournal(file, data) }
+          cached = { stamp, ...reader(file, data) }
         }
         files.set(file, cached)
         warnings.push(...cached.warnings)
@@ -59,7 +67,8 @@ class Library {
   }
   async index(force = false) {
     const { entries, warnings } = await this.scan(force)
-    return { entries, warnings, now: localStamp(this.clock()), root: this.root, library: this.id }
+    const events = await links(this.root, warnings)
+    return { entries, warnings, events, scenarios:this.scenarios, now: localStamp(this.clock()), root: this.root, library: this.id }
   }
   requireSource(entries, id, rev) {
     checkId(id)

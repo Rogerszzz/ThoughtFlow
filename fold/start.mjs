@@ -6,17 +6,18 @@ import { serve } from './lib/server.mjs'
 
 try {
   const { values } = parseArgs({ options:{
-    data:{type:'string'}, port:{type:'string'}, 'no-browser':{type:'boolean'}, help:{type:'boolean'}
+    data:{type:'string'}, port:{type:'string'}, demo:{type:'boolean'}, 'no-browser':{type:'boolean'}, help:{type:'boolean'}
   } })
   if (values.help) {
-    console.log('node fold/start.mjs [--data 新目录] [--port 18100] [--no-browser]')
+    console.log('node fold/start.mjs [--data 新目录] [--port 18100] [--no-browser] [--demo]')
   } else {
     if (values.port && !/^181\d\d$/.test(values.port)) throw new Error('请在 18100–18199 之间选择端口。')
     const data = values.data ? resolve(values.data) : fileURLToPath(new URL('./.local/', import.meta.url))
     const service = await serve({ data, port: Number(values.port) })
-    console.log('折页 · ThoughtFlow\n' + service.url + '/\n资料目录  ' + service.root + '\n按 Ctrl+C 停止。')
+    const url = service.url + (values.demo ? '/demo/' : '/')
+    console.log('折页 · ThoughtFlow\n' + url + '\n资料目录  ' + service.root + '\n按 Ctrl+C 停止。')
     if (!values['no-browser'] && process.platform === 'win32') {
-      const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', service.url + '/'], { windowsHide:true, stdio:'ignore', detached:true })
+      const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { windowsHide:true, stdio:'ignore', detached:true })
       child.on('error', () => console.log('请手动打开上面的地址。'))
       child.unref()
     }

@@ -5,6 +5,9 @@ import { readFile } from 'node:fs/promises'
 import { guard, Problem } from './format.mjs'
 import { openLibrary } from './library.mjs'
 import { prepareRoot } from './disk.mjs'
+import { example } from './example.mjs'
+import { link } from './links.mjs'
+import { preview, saveJudgment } from './judgments.mjs'
 
 const app = fileURLToPath(new URL('../app/', import.meta.url))
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8',
@@ -42,7 +45,7 @@ async function handle(req, res, libraries, port) {
   const match = url.pathname.match(/^\/api\/(personal|demo)\/([a-z]+)$/)
   if (match) {
     const [, scope, action] = match
-    const lib = libraries[scope]
+    const lib = await libraries[scope]()
     guard(lib, '没有这个资料库', 404)
     if (req.method === 'GET' && action === 'index') {
       return send(res, 200, await lib.run(x => x.index(url.searchParams.has('refresh'))))
@@ -51,6 +54,9 @@ async function handle(req, res, libraries, port) {
     const data = await payload(req, origin)
     guard(data.library === lib.id, '资料库已经切换，请重新打开页面。输入内容仍在本页。', 409)
     if (action === 'record') return send(res, 200, await lib.run(x => x.record(data)))
+    if (action === 'link') return send(res, 200, await lib.run(x => link(x,data)))
+    if (action === 'preview') return send(res, 200, await lib.run(x => preview(x,data)))
+    if (action === 'save') return send(res, 200, await lib.run(x => saveJudgment(x,data)))
     throw new Problem(404, '没有这个操作')
   }
   guard(req.method === 'GET', '不支持的请求方式', 405)
@@ -70,7 +76,9 @@ async function bind(server, port) {
 export async function serve({ data, port, clock } = {}) {
   guard(!port || (Number.isInteger(port) && port >= 18100 && port <= 18199), '端口应在 18100–18199 之间')
   const { root } = await prepareRoot(data)
-  const libraries = { personal: await openLibrary(join(root, 'personal'), 'personal', clock) }
+  const personal = await openLibrary(join(root, 'personal'), 'personal', clock)
+  let demo
+  const libraries = { personal:()=>personal, demo:()=>demo ??= example(root,clock) }
   const server = http.createServer((req, res) => {
     handle(req, res, libraries, server.address()?.port).catch(error => {
       if (error instanceof Problem) send(res, error.status, { error:error.message, ...error.extra })
