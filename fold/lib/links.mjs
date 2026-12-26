@@ -1,6 +1,7 @@
 import { append, utf8 } from './disk.mjs'
 import { roles, guard, checkId, uuid, localStamp } from './format.mjs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const actions=[...roles,'dismiss','reset']
 const filename='对照关系.jsonl'
 export async function links(root,warnings,strict=false) {
@@ -32,9 +33,19 @@ export async function link(lib,data) {
   const x=lib.requireSource(entries,a,aRev)
   const y=lib.requireSource(entries,b,bRev)
   guard(x.kind==='note' && y.kind==='note','判断笔记保留原有的引用关系')
-  const event={a,b,aRev,bRev,role,at:localStamp(lib.clock())}
   await lib.verify()
-  await links(lib.root,[],true)
+  const prior=(await links(lib.root,[],true)).find(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a))
+  let event={a,b,aRev,bRev,role,at:localStamp(lib.clock()),id:randomUUID()}
+  if(role==='dismiss' && prior && roles.includes(prior.role)) {
+    event.previous={a:prior.a,b:prior.b,aRev:prior.aRev,bRev:prior.bRev,role:prior.role}
+  }
+  if(role==='reset' && data.undo) {
+    guard(prior?.role==='dismiss' && prior.id===data.undo,'此关系已再次改动，请重新读取。',409)
+    const old=prior.previous
+    if(old && roles.includes(old.role) && ((old.a===a&&old.b===b)||(old.a===b&&old.b===a))) {
+      event={...event,a:old.a,b:old.b,aRev:old.aRev,bRev:old.bRev,role:old.role}
+    }
+  }
   const path=join(lib.root,filename)
   const dataOnDisk=await utf8(path)
   await append(path,(dataOnDisk&&!dataOnDisk.endsWith('\n')?'\n':'')+JSON.stringify(event)+'\n')

@@ -14,10 +14,13 @@ export function openTrail(s,dialog,id) {
   function panel(item,key,index) {
     return `<section class="trail-panel">
       ${selector(key,index)}
+      ${field('这次的题面',item.question)}
+      ${field('过去的前提',item.before)}
       ${field('当时的条件',item.condition||'沿用原条件')}
       ${field('展开前的预测',item.prediction)}
       ${field('当时的判断',item.answer)}
-      ${field('想再验证的事',item.probe||item.next)}
+      ${field('验证问题',item.probe)}
+      ${field('下一步',item.next)}
       ${button('judgment','book','展开这一页','light',item.id)}
     </section>`
   }
@@ -28,7 +31,7 @@ export function openTrail(s,dialog,id) {
   }
   function paint() {
     dialog('判断沿革',`<section class="trail">
-      <div class="trail-start">${icon('history',17)} ${original?stamp(original)+' · ':''}${h(choices[0].question)}</div>
+      <div class="trail-start">${icon('history',17)} 起点 · ${original?stamp(original)+' · ':''}${closeText(original?.text||choices[0].sources[0]?.text||choices[0].question,145)}</div>
       <div class="trail-pair">${panel(choices[a],'left',a)}${panel(choices[b],'right',b)}</div>
       ${differences()}
       <div class="actions">${button('study','split','从后一次再试','primary',choices[b].id)}</div>

@@ -114,3 +114,18 @@ test('借亲手关联的中间观察带回旧问，外部改动或待核实关�
   assert.notEqual(createRecall(entries,[pair(q,via,'open')]).echo(recent)?.item.id,q.id)
   assert.notEqual(createRecall(entries,[pair(q,recent,'dismiss')]).echo(recent)?.item.id,q.id)
 })
+
+test('撤销忽略保留原反例的方向与版本，更新过的关系不会被迟到的撤销覆盖',async t=>{
+  const {lib}=await setup(t)
+  const root=await note(lib,'换一个隔离片会更安静吗？')
+  const source=await note(lib,'对比实验的频谱里峰值升高了。')
+  const original=await link(lib,pair(root,source,'against'))
+  const ignored=await link(lib,pair(source,root,'dismiss'))
+  const restored=await link(lib,{...pair(source,root,'reset'),undo:ignored.id})
+  assert.equal(restored.role,'against')
+  assert.equal(restored.a,root.id)
+  assert.equal(restored.aRev,original.aRev)
+  const newer=await link(lib,pair(root,source,'open'))
+  await assert.rejects(link(lib,{...pair(source,root,'reset'),undo:ignored.id}),{status:409})
+  assert.equal((await lib.index()).events[0].id,newer.id)
+})

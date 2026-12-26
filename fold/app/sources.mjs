@@ -27,16 +27,16 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
   }
   async function setLink(a,b,role) {
     if(!a||!b) throw new Error('请重新读取磁盘原文。')
-    await api('link',{a:a.id,b:b.id,aRev:a.rev,bRev:b.rev,role})
+    const event=await api('link',{a:a.id,b:b.id,aRev:a.rev,bRev:b.rev,role,undo:role==='reset'?s.undo?.id:undefined})
     await refresh()
     modal.close()
     render()
     if(role==='dismiss') {
-      s.undo={a,b}
+      s.undo={a,b,id:event.id}
       toast('已忽略这两句的关联，原话保留。',false,'undo-link')
     } else {
       s.undo=null
-      toast(role==='reset'?'已撤回关联设置':'对照关系已保存')
+      toast(role==='reset'?'已恢复原来的设置':'对照关系已保存')
     }
   }
   function compare(a,b,role='related',reason='') {

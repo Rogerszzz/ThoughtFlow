@@ -49,6 +49,13 @@ export async function challenges({page,run,snap,click}) {
     await page.locator('dialog').waitFor({state:'hidden'})
     const linked=await index()
     assert.equal(linked.events.filter(x=>x.role==='against').length,1)
+    await page.locator('#n-'+root.id).getByRole('button',{name:'1 条对照'}).click()
+    await click('修改关系')
+    await click('忽略这对')
+    await click('撤销')
+    await page.locator('#n-'+root.id).getByRole('button',{name:'1 条对照'}).waitFor()
+    const restored=(await index()).events.find(x=>x.role==='against')
+    assert.equal(restored.a,root.id)
     await page.locator('#n-'+root.id).getByRole('button',{name:'接着记'}).click()
     await page.getByLabel('补记关系').selectOption('context')
     const draft='柜门整夜关闭，室内没有人。'
@@ -107,6 +114,8 @@ export async function challenges({page,run,snap,click}) {
     await page.getByText('原文已变动',{exact:true}).first().waitFor()
     now=new Date(2026,1,22,15,37)
     await click('再换个条件')
+    await click('改写题面')
+    await page.getByLabel('问题',{exact:true}).fill('柜内样品带入的水分也会改变露点吗？')
     await page.getByLabel('这次的条件',{exact:true}).fill('昼夜温差缩小，但柜中放入未烘干的样品。')
     await click('还说不准')
     await click('展开依据')
@@ -120,6 +129,7 @@ export async function challenges({page,run,snap,click}) {
     await page.locator('.trail').waitFor()
     assert.match(await page.locator('.trail').innerText(),/释湿量/)
     assert.match(await page.locator('.trail').innerText(),/柜内换气/)
+    assert.match(await page.locator('.trail-panel').last().innerText(),/水分也会改变露点/)
     await snap('trail')
     await click('关闭')
     console.log('通过：陌生问题、跨日、忽略与确认、外部修改两次、历史快照与复判')
@@ -129,7 +139,7 @@ export async function challenges({page,run,snap,click}) {
     await page.route('**/api/personal/record',async route=>{
       if(delayed) {
         delayed=false
-        await new Promise(resolve=>setTimeout(resolve,320))
+        await new Promise(resolve=>setTimeout(resolve,760))
       }
       await route.continue()
     })
@@ -137,12 +147,15 @@ export async function challenges({page,run,snap,click}) {
     await entry.press('Control+Enter')
     await entry.pressSequentially('second entry')
     await entry.press('Control+Enter')
+    await entry.fill('这一句还是草稿，请勿提交')
     await page.locator('#list .ink').filter({hasText:'second entry'}).waitFor()
     const {entries}=await index()
     assert.equal(entries.filter(x=>x.text==='second entry').length,1)
     assert.equal(entries.filter(x=>x.text==='迅速输入第一条').length,1)
-    assert.equal(await entry.inputValue(),'')
+    assert.equal(await entry.inputValue(),'这一句还是草稿，请勿提交')
+    assert.ok(!entries.some(x=>x.text.includes('勿提交')))
+    await entry.fill('')
     await page.unroute('**/api/personal/record')
-    console.log('通过：延迟回包时两句话保持独立')
+    console.log('通过：延迟回包时两句话保持独立，第三条草稿没有被写入')
   } finally {await service.close()}
 }

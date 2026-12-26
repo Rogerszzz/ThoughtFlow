@@ -56,7 +56,7 @@ export function createRecall(entries, events=[]) {
     if(item.ref) connections.set(pairKey(item.id,item.ref), {a:item.ref,b:item.id,role:item.role,aRev:item.refRev})
     if(item.kind==='judgment') for(const ref of item.sources) connections.set(pairKey(item.id,ref.id), {a:ref.id,b:item.id,role:'judgment',aRev:ref.rev})
   }
-  for(const event of events) connections.set(pairKey(event.a,event.b),event)
+  for(const event of events) if(event.role!=='reset') connections.set(pairKey(event.a,event.b),event)
   for(const {a,b,role,aRev,bRev} of connections.values()) {
     if(!byId.has(a)||!byId.has(b)||role==='dismiss'||role==='reset') continue
     const stale=Boolean((aRev && byId.get(a).rev!==aRev)||(bRev && byId.get(b).rev!==bRev))

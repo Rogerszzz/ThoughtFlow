@@ -13,7 +13,7 @@ const shell = $('#shell'), modal = $('#modal')
 const demo = location.pathname.startsWith('/demo')
 const scope = demo ? 'demo' : 'personal'
 const state = { entries:[], page:'journal', draft:'', pending:null, sending:false, filter:'', max:30, offset:0, preview:false,
-  demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null, parked:[], queued:false }
+  demo, guide:demo, scenario:0, studying:false, cueIndex:0, reply:null, parked:[], outbox:[] }
 const find = id => state.recall.byId.get(id)
 let toastTimer
 function toast(message, error=false, undo='') {
@@ -103,7 +103,6 @@ function inputChanged() {
 }
 async function record(approved=false) {
   if(!state.draft.trim()) return
-  if(state.sending) {state.queued=true;return}
   const text=state.draft
   const reply=state.reply
   const {item:ref,role}=state.reply||{}
@@ -118,7 +117,8 @@ async function record(approved=false) {
   ++interaction
   if(state.pending?.text!==text || state.pending?.ref!==ref?.id || state.pending?.role!==role || state.pending?.rev!==ref?.rev)
     state.pending={id:crypto.randomUUID(),text,ref:ref?.id,role,rev:ref?.rev}
-  state.sending=true
+  state.outbox.push({text,reply,request:state.pending})
+  state.pending=null
   state.draft=''
   state.reply=null
   if(state.preview) togglePreview()
@@ -126,41 +126,58 @@ async function record(approved=false) {
   $('#entry').focus({preventScroll:true})
   $('#compose .reply')?.remove()
   inputChanged()
+  return flushRecords()
+}
+function syncJournal() {
+  if(state.studying || state.page!=='journal' || !$('#entry')) return
+  // 不重建正在输入的文本框，保留输入法候选、当前选区和撤销历史。
+  const template=document.createElement('template')
+  template.innerHTML=desk(state)
+  for(const selector of ['#list','#side','#rail','.date']) {
+    const next=template.content.querySelector(selector)
+    if(next) $(selector)?.replaceWith(next)
+  }
+  $('.grid').className=template.content.querySelector('.grid').className
+}
+async function flushRecords() {
+  if(state.sending) return
+  state.sending=true
   try {
-    const item=await api('record',state.pending)
-    state.pending=null
-    state.cueIndex=0
-    state.offset=0
-    state.now=item.at
-    state.version=''
-    state.entries=[item,...state.entries.filter(x=>x.id!==item.id)]
-    derive()
-    if(!state.studying && !modal.open && state.page==='journal' && $('#entry')) {
-      const area=$('#entry')
-      const focus=area===document.activeElement
-      const [start,end]=[area.selectionStart,area.selectionEnd]
-      render(focus)
-      if(focus) $('#entry').setSelectionRange(start,end)
-    }
-    toast('已存至 '+item.file)
-  } catch(e) {
-    state.queued=false
-    if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
-    state.draft=text
-    state.reply=reply
-    if(!state.studying) {state.page='journal';state.guide=false;render(true)}
-    if(!e.changed) throw e
-    state.conflict=e.current
+    while(state.outbox.length) {
+      const current=state.outbox[0]
+      let item
+      try {
+        item=await api('record',current.request)
+      } catch(e) {
+        // 只有按过提交的那次快照才会发送。若失败，保留后面所有已提交与未提交的文字。
+        const failed=state.outbox.splice(0)
+        if(state.draft) failed.push({text:state.draft,reply:state.reply,request:state.pending})
+        const retry=failed.shift()
+        state.parked.unshift(...failed)
+        state.draft=retry.text
+        state.reply=retry.reply
+        state.pending=retry.request
+        if(state.studying||modal.open) return toast('未保存的随记留在了输入框，请返回后重试。',true)
+        state.page='journal';state.guide=false;render(true)
+        if(!e.changed) throw e
+        state.conflict=e.current
     dialog('原话已在外部修改',`<p>磁盘内容没有被覆盖，你的补记也留在输入框里。</p>
       ${e.current?'<div class="source-focus"><span class="tag">现在的原话</span>'+paragraph(e.current.text)+'</div>':''}
       <div class="actions">${button('detach',null,'改为独立随记','light')}${e.current?button('replace-ref','retry','对照新版','primary'):button('close',null,'保留草稿','primary')}</div>`)
+        return
+      }
+      state.outbox.shift()
+      state.cueIndex=0
+      state.offset=0
+      state.now=item.at
+      state.version=''
+      state.entries=[item,...state.entries.filter(x=>x.id!==item.id)]
+      derive()
+      syncJournal()
+      if(!modal.open&&!state.studying) toast('已存至 '+item.file)
+    }
   } finally {
     state.sending=false
-    if($('#entry')) inputChanged()
-    if(state.queued && $('#entry')) {
-      state.queued=false
-      queueMicrotask(()=>record().catch(report))
-    }
   }
 }
 function insert(before,after,sample='') {
@@ -228,7 +245,7 @@ function addCalc() {
 }
 function correct(id) {
   const item=find(id)
-  if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
+  if(state.draft) state.parked.push({text:state.draft,reply:state.reply,request:state.pending})
   state.reply={item,role:'corrects'}
   state.draft=item.text
   state.guide=false
@@ -313,8 +330,8 @@ const actions={
   reply:id=>{modal.close();state.reply={item:find(id),role:'related'};state.guide=false;page('journal')},
   parked:()=>{
     const other=state.parked.shift()
-    if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
-    state.draft=other.text;state.reply=other.reply
+    if(state.draft) state.parked.push({text:state.draft,reply:state.reply,request:state.pending})
+    state.draft=other.text;state.reply=other.reply;state.pending=other.request||null
     render(true)
   },
   'cancel-reply':()=>{state.reply=null;render(true)},
