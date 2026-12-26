@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const dayPattern = /^\d{4}-\d\d-\d\d$/
 const marker = /^## (\d\d:\d\d:\d\d) <!-- fold:([0-9a-f-]+)(?: ([a-z]+):([0-9a-f-]+))? -->[ \t]*\r?$/gm
-export const roles = ['related', 'supports', 'against', 'context', 'corrects', 'open']
+export const roles = ['related', 'given', 'supports', 'against', 'context', 'corrects', 'open']
 const pad = n => String(n).padStart(2, '0')
 export function localStamp(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`

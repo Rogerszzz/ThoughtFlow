@@ -3,17 +3,19 @@ import { icon } from './icons.mjs'
 import { button, tool, roles, stamp, closeText, textField } from './ui.mjs'
 import { questionOf } from './recall.mjs'
 import { fromEvidence, createBench } from './workbench.mjs'
+import { mountProbe } from './probe.mjs'
 
 export function studySession({ s, shell, modal, api, dialog, refresh, render, picker, showJudgment, toast }) {
   let draft, bench, shown, saving=false
-  function begin(id,condition='') {
+  function begin(id,condition='',guided=false) {
     const root=s.recall.byId.get(id)
     if(!root) throw new Error('请刷新后再试，原话已不在当前库。')
     modal.close()
     const question=questionOf(root)
     draft={
       id:crypto.randomUUID(),root,question,condition,initial:condition,prediction:'',answer:'',next:'',before:'',
-      choices:new Map(),open:false,scroll:window.scrollY,skipped:false,originText:question
+      choices:new Map(),open:false,scroll:window.scrollY,skipped:false,originText:question,guided,
+      givens:s.recall.links(id).filter(x=>x.role==='given'&&!x.stale&&!x.reverse).map(x=>x.item)
     }
     bench=shown=null
     s.studying=true
@@ -46,6 +48,8 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
         ${q?`<h1>${h(q)}</h1>${button('rename-question','edit','改写题面','quiet')}`:''}
         <label class="field" id="qfield" ${q?'hidden':''}><span>想重新判断什么？</span><input data-field="question" aria-label="问题" maxlength="300" value="${h(q)}" placeholder="只写问题，把旧答案留到下一步"></label>
         ${!q?'<p class="hint">这条随记没有独立的问句。给自己出一道题，原话仍会保留。</p>':''}
+        ${draft.givens.length?`<details class="known" ${draft.guided?'open':''}><summary>只看题面 · ${draft.givens.length} 条已知信息</summary>
+          ${draft.givens.map(x=>`<small>${stamp(x)} · 原话</small>${paragraph(x.text)}`).join('')}</details>`:''}
         ${textField('condition','这次的条件','哪一个前提和以前不同？也可以沿用原条件。',draft.condition)}
         <div class="guess">
           ${textField('prediction','我的预测','先写一句你现在的判断。还不确定也可以。',draft.prediction,3,6000)}
@@ -79,7 +83,9 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     const root=draft.root
     const linked=s.recall.links(root.id).sort((a,b)=>a.item.at.localeCompare(b.item.at))
     for(const x of linked) {
-      add(x.item,x.reverse||x.stale?'related':x.role,!x.stale && draft.choices.size<8,x.stale?'引用后有变化，请核对原话':'')
+      const accepted=!x.stale && !x.reverse && x.role!=='open' && draft.choices.size<8
+      const note=x.stale?'引用后有变化，请核对原话':x.role==='open'?'待核实的说法 · 默认不引用':''
+      add(x.item,x.reverse||x.stale?'related':x.role,accepted,note)
     }
     // 旧判断的来源可以再次核对。旧版内容仍留在旧判断的快照里。
     if(root.kind==='judgment') for(const source of root.sources) {
@@ -93,9 +99,12 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
     const selected=selectedItems()
     const suggested=fromEvidence(selected)
     bench=createBench(suggested.source,draft.condition)
-    if(root.kind==='judgment') draft.before=root.condition||''
+    if(root.kind==='judgment') { draft.before=root.condition||''; draft.from=root }
     const old=[...draft.choices.values()].find(x=>x.role==='context'&&x.accepted)
-    if(old && !draft.before && old.item.text.length<=500) draft.before=old.item.text
+    if(old && !draft.before && old.item.text.length<=500) {
+      draft.before=old.item.text
+      draft.from=old.item
+    }
     unfold()
   }
   function selectedItems() {
@@ -140,24 +149,32 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
   function updateCount() {
     shell.querySelector('#cite-count').textContent=`将引用 ${selectedItems().length} 条原话`
   }
+  function updateBefore() {
+    const from=draft.from
+    const exact=draft.before && from && (from.kind==='judgment'?from.condition:from.text)?.includes(draft.before)
+    shell.querySelector('#before-source').textContent=exact?'摘自 '+stamp(from).slice(5,10):draft.before?'我的表述':''
+    mountProbe(shell.querySelector('#probe'),draft)
+  }
   function unfold() {
     const {question,condition,prediction,skipped,before,answer,next}=draft
     paint(`${heading(2)}<div class="unfold">
       <h1>${h(question)}</h1>
       <div class="reflection">
         <div class="left-page">
-          <div class="between"><h2>沿途的依据</h2>${button('add-evidence','plus','手选原话','light')}</div>
+          <div class="between"><h2>原话与线索</h2>${button('add-evidence','plus','手选原话','light')}</div>
           <p class="hint">只引用你选中的内容。选中原文的一段，也可以把它取作旧前提。</p>
           <div id="evidence"></div>
         </div>
         <div class="right-page">
           <div class="pair-editor">
-            <label><span class="tag">过去的前提</span><textarea data-field="before" aria-label="过去的前提" maxlength="4000" placeholder="取一句依据，或写下当时默认的条件">${h(before)}</textarea></label>
+            <label><span class="tag">过去的前提</span><small id="before-source"></small><textarea data-field="before" aria-label="过去的前提" maxlength="4000" placeholder="取一句依据，或写下当时默认的条件">${h(before)}</textarea></label>
             ${icon('next')}
             <div><span class="tag now">这次的条件</span>${paragraph(condition||'沿用原条件')}</div>
           </div>
-          ${skipped?'':`<div class="guess-copy"><span class="tag">展开前的预测</span>${paragraph(prediction)}</div>`}
+          <div class="between prediction-label"><span class="tag">${skipped?'已跳过预测':'展开前的预测'}</span>${button('jump-answer','edit','写下判断','quiet')}</div>
+          ${skipped?'':`<div class="guess-copy">${paragraph(prediction)}</div>`}
           <div id="bench" class="bench"></div>
+          <div id="probe"></div>
           <div class="conclusion">
             ${textField('answer','现在，怎么判断？','哪里仍然成立，哪里需要修正？',answer,3,20000)}
             ${textField('next','下一步怎么验证（可选）','可以是一条实验计划，或一个值得追问的问题。',next,2,6000)}
@@ -167,12 +184,14 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       </div>
     </div>`)
     bench.mount(shell.querySelector('#bench'))
+    updateBefore()
+    shell.querySelector('[data-field=before]').addEventListener('input',updateBefore)
     drawSources()
   }
   function payload() {
     const {id,question,condition,before,prediction,skipped,answer,next}=draft
     const sources=selectedItems().map(x=>({id:x.id,rev:x.rev,role:draft.choices.get(x.id)?.role||'origin'}))
-    return {id,question,condition,before,prediction:skipped?'':prediction,answer,next,sources,calculation:bench.snapshot()}
+    return {id,question,condition,before,prediction:skipped?'':prediction,answer,next,probe:draft.probe||'',sources,calculation:bench.snapshot()}
   }
   function conflict(error) {
     if(!error.changed) throw error
@@ -199,7 +218,10 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       <p class="hint">新建一篇判断笔记，引用 ${data.sources.length} 条原话。原文件不会改动。</p>
       <h2>${h(data.question)}</h2>
       ${section('过去的前提',data.before)}${section('这次的条件',data.condition)}${section('展开前的预测',data.prediction)}
-      ${section('目前的判断',data.answer)}${section('下次怎么验证',data.next)}${section('复算',data.calculation)}
+      ${section('目前的判断',data.answer)}${section('只改变一个前提',data.probe)}${section('下次怎么验证',data.next)}
+      ${!data.calculation&&bench.source?'<p class="hint">未采用试算值，这次不会写入复算结果。</p>':''}
+      ${bench.trial?'<p class="hint">只写入已采用的参数，临时试算不写入。</p>':''}
+      ${section('复算',data.calculation)}
       <details><summary>将引用的原话 · ${data.sources.length}</summary>${selectedItems().map(x=>paragraph(x.text)).join('')}</details>
       <details><summary>查看完整 Markdown</summary><pre>${h(result.markdown)}</pre></details>
       </div><div class="actions sticky">${button('close','edit','继续改','flat')}${button('confirm','check','存入判断册','primary')}</div>`,'wide')
@@ -214,8 +236,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       leave(true)
       s.page='book';s.max=30;s.filter=''
       render()
-      showJudgment(item.id)
-      toast('已另存判断，原话没有改动。')
+      showJudgment(item.id,true)
     } catch(e) {conflict(e)} finally {saving=false}
   }
   function leave(force=false) {
@@ -233,7 +254,7 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
   }
   const actions={
     study:id=>begin(id),
-    try:id=>begin(id,s.scenarios[s.scenario].change),
+    try:id=>begin(id,s.scenarios[s.scenario].change,true),
     leave:()=>leave(), discard:()=>leave(true),
     'rename-question':(_,el)=>{
       el.hidden=true;shell.querySelector('.prediction-paper h1').hidden=true
@@ -246,6 +267,11 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       input.focus()
     },
     reveal:()=>reveal(),skip:()=>reveal(true),
+    'jump-answer':()=>{
+      const answer=shell.querySelector('[data-field=answer]')
+      answer.focus({preventScroll:true})
+      answer.scrollIntoView({block:'center',behavior:'auto'})
+    },
     'force-skip':()=>{modal.close();draft.prediction='';reveal(true)},
     'keep-guess':()=>{modal.close();reveal()},
     'add-evidence':()=>picker(draft.root.id,item=>{add(item);drawSources();shell.querySelector(`[data-evidence="${item.id}"]`)?.scrollIntoView({block:'center'})},[...draft.choices.keys()]),
@@ -258,6 +284,8 @@ export function studySession({ s, shell, modal, api, dialog, refresh, render, pi
       const value=selected||item.text
       if(value.length>4000) return toast('这段太长，请先选中作为前提的一句。')
       area.value=draft.before=value
+      draft.from=item
+      updateBefore()
       if(draft.choices.has(id)) draft.choices.get(id).accepted=true
       drawSources()
       area.focus()

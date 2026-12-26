@@ -72,15 +72,17 @@ export function sourceActions({s,modal,dialog,api,refresh,toast,render,go}) {
       ${possible.length?'<h3 class="day">也许有关 · 尚未确认</h3>'+possible.map(card).join(''):''}
       ${!possible.length&&!manual.length?'<p class="hint">还没有其他线索。下次可以直接补一条观察，也可以手选没有共同词的原话。</p>':''}`,'wide')
   }
-  function judgment(id) {
+  function judgment(id,fresh=false) {
     const item=find(id)
     if(!item) return
     const linked=s.recall.links(id).filter(x=>x.item.kind==='judgment')
     dialog('判断 · '+stamp(item),`<div class="judgment">
+      ${fresh===true?'<p class="saved-message">已存入判断册，原话保留在原处。</p>':''}
       <h2>${h(item.question)}</h2>
       ${item.before || item.condition ? `<div class="condition-pair">${item.before?`<div><span class="tag">过去的前提</span>${paragraph(item.before)}</div>`:''}${item.condition?`<div><span class="tag now">这次的条件</span>${paragraph(item.condition)}</div>`:''}</div>`:''}
       ${item.prediction?`<div class="saved-field"><span class="tag">展开前的预测</span>${paragraph(item.prediction)}</div>`:''}
       <div class="saved-field answer"><span class="tag">目前的判断</span>${paragraph(item.answer)}</div>
+      ${item.probe?`<div class="saved-field"><span class="tag">只改变一个前提</span>${paragraph(item.probe)}</div>`:''}
       ${item.next?`<div class="saved-field"><span class="tag">下次怎么验证</span>${paragraph(item.next)}</div>`:''}
       ${item.calculation?'<details><summary>复算记录</summary>'+paragraph(item.calculation)+'</details>':''}
       <h3 class="day">引用时的原话</h3>

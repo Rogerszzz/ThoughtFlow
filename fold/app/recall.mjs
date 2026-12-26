@@ -6,7 +6,7 @@ const normalize = text => text.normalize('NFKC').toLowerCase()
 const particle=/[了的着得地也我他她它与你在于是什么如何哪里这个那个没每和不同又或到从否就更再还要会能想让而把向为后跟有吗呢吧已先都才去来很从给比]/u
 const textOf = item => item.kind === 'judgment' ? [item.question,item.condition,item.answer,item.next].join('\n') : item.text
 
-export const labels = {related:'相关',supports:'支持',against:'反例',context:'条件',corrects:'修订',open:'待核实'}
+export const labels = {related:'相关',given:'题面',supports:'支持',against:'反例',context:'条件',corrects:'修订',open:'待核实'}
 export function questionOf(item) {
   if (!item) return ''
   if (item.question) return item.question

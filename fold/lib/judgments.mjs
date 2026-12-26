@@ -2,10 +2,10 @@ import { join } from 'node:path'
 import { normalize, roles, hash, uuid, guard, checkId, checkText, localStamp } from './format.mjs'
 import { createNew } from './disk.mjs'
 
-const labels={origin:'原问题',related:'参照',supports:'支持',against:'反例',context:'条件',corrects:'修订',open:'待核实',judgment:'过去的判断'}
+const labels={origin:'原问题',related:'参照',given:'题面',supports:'支持',against:'反例',context:'条件',corrects:'修订',open:'待核实',judgment:'过去的判断'}
 const fields=[
   ['before','过去的前提',4000],['condition','这次的条件',4000],['prediction','展开前的预测',6000],
-  ['answer','目前的判断',20000],['next','下次怎么验证',6000],['calculation','复算',8000]
+  ['answer','目前的判断',20000],['probe','只改变一个前提',6000],['next','下次怎么验证',6000],['calculation','复算',20000]
 ]
 const marker=/^<!-- fold-judgment:([0-9a-f-]+) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) -->$/m
 const section=/^## [^\n]*?<!-- fold-section:([a-z]+) -->[ \t]*$/gm
