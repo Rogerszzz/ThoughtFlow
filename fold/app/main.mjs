@@ -1,6 +1,6 @@
-import { escape as h, paragraph } from './ink.mjs'
+import { escape as h, paragraph, pathReference } from './ink.mjs'
 import { button, tool, stamp } from './ui.mjs'
-import { desk, timeline } from './desk.mjs'
+import { desk, timeline, roleTip, teaser } from './desk.mjs'
 import { createRecall, questionOf, searchItems } from './recall.mjs'
 import { studySession } from './study.mjs'
 import { sourceActions } from './sources.mjs'
@@ -98,13 +98,21 @@ function inputChanged() {
   el.style.height=Math.min(360,Math.max(102,el.scrollHeight+1))+'px'
   $('#submit').disabled=!state.draft.trim()
 }
-async function record() {
+async function record(approved=false) {
   if(!state.draft.trim()) return
   if(state.sending) {state.queued=true;return}
-  ++interaction
   const text=state.draft
   const reply=state.reply
   const {item:ref,role}=state.reply||{}
+  if(role==='corrects'&&!approved) {
+    if(text===ref.text) return toast('文字没有改变。可以取消关联，或改好后再存。')
+    dialog('另存一条修订',`<div class="duo"><section><span class="tag">原话 · 保留</span>${paragraph(ref.text)}</section>
+      <section><span class="tag now">这次的修订</span>${paragraph(text)}</section></div>
+      <p class="hint">会在今天的随记末尾新增一条记录，保留旧版和之前的判断。</p>
+      <div class="actions">${button('close','edit','继续改','flat')}${button('confirm-correction','check','追加修订','primary')}</div>`,'wide')
+    return
+  }
+  ++interaction
   if(state.pending?.text!==text || state.pending?.ref!==ref?.id || state.pending?.role!==role || state.pending?.rev!==ref?.rev)
     state.pending={id:crypto.randomUUID(),text,ref:ref?.id,role,rev:ref?.rev}
   state.sending=true
@@ -156,10 +164,47 @@ function insert(before,after,sample='') {
   const el=$('#entry')
   const start=el.selectionStart, end=el.selectionEnd
   const content=el.value.slice(start,end)||sample
+  if(el.value.length+before.length+after.length+content.length-(end-start)>40000) throw new Error('随记太长，请拆成两条再试。')
   el.setRangeText(before+content+after,start,end,'end')
   el.focus()
   el.setSelectionRange(start+before.length,start+before.length+content.length)
   inputChanged()
+}
+function reference() {
+  const entry=$('#entry')
+  const selected=entry.value.slice(entry.selectionStart,entry.selectionEnd)
+  dialog('引用本地资料',`<p class="hint">只记位置，不上传、不移动，也不会打开文件。</p>
+    <label class="field"><span>文件或目录路径</span><input id="ref-path" maxlength="1200" placeholder="试验\\虚构台架\\复测.csv" value="${h(selected)}"></label>
+    <label class="field"><span>定位说明（可选）</span><input id="ref-label" maxlength="180" placeholder="例如：第 18 行，或视频 03:12"></label>
+    <div class="actions">${button('close',null,'取消','flat')}${button('add-path','link','插入引用','primary')}</div>`)
+  $('#ref-path').focus()
+}
+function addReference() {
+  const text=pathReference($('#ref-path').value,$('#ref-label').value)
+  const entry=$('#entry')
+  const start=entry.selectionStart
+  const prefix=start&&!/\s$/.test(entry.value.slice(0,start))?' ':''
+  if(entry.value.length+text.length+prefix.length-(entry.selectionEnd-start)>40000) throw new Error('随记太长，请拆成两条再试。')
+  modal.close()
+  if(state.preview) togglePreview()
+  entry.setRangeText(prefix+text,start,entry.selectionEnd,'end')
+  entry.focus()
+  inputChanged()
+}
+function correct(id) {
+  const item=find(id)
+  if(state.draft) state.parked.push({text:state.draft,reply:state.reply})
+  state.reply={item,role:'corrects'}
+  state.draft=item.text
+  state.guide=false
+  page('journal')
+  $('#entry').setSelectionRange(item.text.length,item.text.length)
+}
+function toggleNote(id,el) {
+  const container=el.closest('.long-note'),item=find(id)
+  const open=container.classList.toggle('open')
+  container.innerHTML=(open?paragraph(item.text):teaser(item))+button('expand-note',open?'up':'down',open?'收起全文':'展开全文','quiet',id)
+  if(!open) container.closest('article').scrollIntoView({block:'start'})
 }
 function togglePreview() {
   state.preview=!state.preview
@@ -216,7 +261,10 @@ const actions={
   guided:()=>{state.guide=true;page('journal')},
   unguided:()=>{state.guide=false;page('journal')},
   search,locate:id=>locate(find(id)),
+  correct,'confirm-correction':()=>{modal.close();return record(true)},
+  'expand-note':toggleNote,
   'copy-path':async()=>{await navigator.clipboard.writeText($('.filepath').textContent);toast('路径已复制')},
+  'copy-ref':async text=>{await navigator.clipboard.writeText(text);toast('资料路径已复制')},
   refresh:async()=>{await reload(true);modal.close();render();toast('已从磁盘重新读取')},
   more:()=>{state.max+=30;$('#list').innerHTML=timeline(state)},
   reply:id=>{modal.close();state.reply={item:find(id),role:'related'};state.guide=false;page('journal')},
@@ -231,7 +279,7 @@ const actions={
   'replace-ref':async()=>{await reload(true);state.reply.item=state.conflict;modal.close();render(true)},
   formula:()=>insert('$','$','F = ma'),
   code:()=>insert('\n```\n','\n```\n'),
-  link:()=>insert('`','`','资料路径'),
+  link:reference,'add-path':addReference,
   preview:togglePreview
 }
 function report(e) { toast(e.message || '请重试',true) }
@@ -242,12 +290,18 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   if(e.target.id==='entry') inputChanged()
   if(e.target.id==='filter') {state.filter=e.target.value;state.max=30;$('#list').innerHTML=timeline(state)}
-  if(e.target.dataset.role==='reply') state.reply.role=e.target.value
+  if(e.target.dataset.role==='reply') {
+    state.reply.role=e.target.value
+    $('#role-tip').textContent=roleTip(state.reply.role)
+  }
 })
 document.addEventListener('submit',e=>{if(e.target.id==='compose'){e.preventDefault();record().catch(report)}})
 document.addEventListener('keydown',e=>{
   if(e.isComposing || e.keyCode===229) return
-  if((e.ctrlKey||e.metaKey) && e.key==='Enter' && !modal.open && $('#compose')) {
+  if(modal.open && e.key==='Enter' && ['ref-label','ref-path'].includes(e.target.id)) {
+    e.preventDefault()
+    try { addReference() } catch(error) {report(error)}
+  } else if((e.ctrlKey||e.metaKey) && e.key==='Enter' && !modal.open && $('#compose')) {
     e.preventDefault()
     record().catch(report)
   } else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k' && !modal.open && !state.studying) {

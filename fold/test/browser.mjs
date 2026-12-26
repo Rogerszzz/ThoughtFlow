@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { serve } from '../lib/server.mjs'
 import { challenges } from './challenges.mjs'
+import { technical } from './technical.mjs'
 
 const work = fileURLToPath(new URL('../.checks/', import.meta.url))
 await mkdir(work, {recursive:true})
@@ -141,6 +142,7 @@ try {
   console.log('通过：三周演练、预测遮蔽、参数代入、引用快照、管理情境与窄屏')
   await service.close()
   await challenges({page,run,snap,click})
+  await technical({page,run,snap,click})
   assert.deepEqual(errors,[])
 } catch(error) {
   await snap('failure').catch(()=>{})

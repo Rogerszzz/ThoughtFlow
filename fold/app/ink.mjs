@@ -10,6 +10,13 @@ export function formula(text, block=false) {
   }
 }
 const md = window.markdownit({html:false, linkify:false, breaks:true, typographer:false, maxNesting:24})
+const defaultCode=md.renderer.rules.code_inline
+md.renderer.rules.code_inline=(tokens,i,...args)=>{
+  const path=tokens[i].content
+  const local=/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|\.{1,2}[\\/]|\S.*[\\/].*\.[A-Za-z0-9]{1,10}$)/.test(path)
+  if(!local || /:\/\//.test(path)) return defaultCode(tokens,i,...args)
+  return '<button class="ref-code" type="button" title="复制资料路径" aria-label="复制资料路径" data-action="copy-ref" data-id="'+escape(path)+'"><code>'+escape(path)+'</code></button>'
+}
 md.renderer.rules.image = (tokens,i) => {
   const token = tokens[i]
   return '<span class="reference">▧ '+escape(token.content || '图片')+' · '+escape(token.attrGet('src'))+'</span>'
@@ -46,4 +53,10 @@ export function ink(text) {
 }
 export function paragraph(text, extra='') {
   return '<div class="ink '+extra+'">'+ink(text)+'</div>'
+}
+export function pathReference(value,description='') {
+  const path=value.trim()
+  if(!path || /[\n\r\x60]/.test(path)) throw new Error('路径请写在同一行，并去掉反引号。')
+  const note=description.trim()
+  return (note?note+' · ':'')+'`'+path+'`'
 }

@@ -149,3 +149,15 @@ details>pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
   #rail .rail-end .demo-switch{font-size:12px;padding-inline:3px}
 }
 @media(max-width:355px){#rail .rail-end .demo-switch svg{display:none}#rail .search{margin-right:5px}}
+
+.row header .tool+.tool{margin-left:-8px}
+#role-tip{display:block;font-size:12px;margin-top:6px;color:#536b5f}
+.ref-code{white-space:normal;text-align:left;vertical-align:baseline;display:inline;line-height:inherit;overflow-wrap:anywhere}
+.ref-code code{word-break:break-word}
+.ref-code:hover code{background:#dae9de;text-decoration:underline;text-underline-offset:3px}
+.long-note .snippet{max-height:230px;overflow:hidden;mask-image:linear-gradient(black 80%,transparent)}
+.long-note>.quiet{margin-top:9px;color:var(--green);background:#edf4ee}
+.ink{max-width:100%;overflow-x:auto}
+.ink .katex-display{padding-bottom:.7em}
+.ink .katex-display>.katex{text-align:center}
+.ink th,.ink td{min-width:80px}

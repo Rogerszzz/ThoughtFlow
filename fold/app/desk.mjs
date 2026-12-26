@@ -29,7 +29,7 @@ function composer(s) {
   const ref=s.reply?.item
   return `<form id="compose">
     ${s.parked.length?button('parked','retry','切换到另一条未保存的草稿','light'):''}
-    ${ref?`<div class="reply"><div class="reply-head">${roles(s.reply.role,'reply','补记关系')}<span>${stamp(ref)}</span>${tool('cancel-reply','close','取消关联')}</div><p>${closeText(ref.text)}</p></div>`:''}
+    ${ref?`<div class="reply"><div class="reply-head">${roles(s.reply.role,'reply','补记关系')}<span>${stamp(ref)}</span>${tool('cancel-reply','close','取消关联')}</div><p>${closeText(ref.text)}</p><small id="role-tip">${roleTip(s.reply.role)}</small></div>`:''}
     <textarea id="entry" aria-label="随手记" rows="3" placeholder="${ref?'补上一条新观察，原话会一直保留。':'此刻，你在想什么？'}" maxlength="40000" spellcheck="false">${h(s.draft)}</textarea>
     <div id="preview" hidden></div>
     <div class="composer-bar">
@@ -37,6 +37,16 @@ function composer(s) {
       <span class="stretch"></span><kbd>Ctrl ↵</kbd><button class="primary" id="submit" ${s.draft.trim()?'':'disabled'}>${ref?'补记':'记下'} ${icon('save',16)}</button>
     </div>
   </form>`
+}
+export function roleTip(role) {
+  return {
+    given:'做预测前可以看到这句。只放已知量，避免写入答案。',
+    corrects:'将另存为一条修订，原文和修改时间都会保留。',
+    context:'下次展开时，可以把这句作为旧前提。',
+    open:'待核实的说法会列作线索，默认不引用。',
+    against:'记下不符合原判断的情境，保留不同意见。',
+    supports:'这是你标注的支持关系，可以随时重新判断。'
+  }[role]||'可以选择这条补记和原话的关系。'
 }
 function blankCover() {
   return `<span class="eyebrow">${icon('history',17)} 再想一次</span>
@@ -81,20 +91,27 @@ export function row(s,item,showDate=false) {
   const parent=item.ref && s.recall.byId.get(item.ref)
   const edge=links.find(x=>x.item.id===parent?.id)
   const revised=links.some(x=>x.role==='corrects'&&!x.reverse)
+  const long=item.kind==='note' && (item.text.length>680 || item.text.split('\n').length>14)
   return `<article class="row" id="n-${item.id}">
     <header><time>${showDate?stamp(item):item.at.slice(11,16)}</time>
       ${item.kind==='judgment'?'<span class="badge">判断</span>':revised?'<span class="badge">有修订</span>':questionOf(item)?'<span class="badge">疑问</span>':''}
       <span class="stretch"></span>
+      ${item.kind==='note'?tool('correct','edit','修订这句',item.id):''}
       ${tool('locate','files','查看磁盘原文',item.id)}
     </header>
     ${parent&&edge?`<button class="parent-line" data-action="thread" data-id="${parent.id}">${icon('link',14)}${labels[edge.role]} · ${closeText(parent.text,50)}</button>`:''}
-    ${item.kind==='judgment'?`<h3>${h(item.question)}</h3>${item.condition?`<p class="condition">${closeText(item.condition)}</p>`:''}${paragraph(item.answer)}`:paragraph(item.text)}
+    ${item.kind==='judgment'?`<h3>${h(item.question)}</h3>${item.condition?`<p class="condition">${closeText(item.condition)}</p>`:''}${paragraph(item.answer)}`:
+      long?`<div class="long-note">${teaser(item)}${button('expand-note','down','展开全文','quiet',item.id)}</div>`:paragraph(item.text)}
     <footer>${item.kind==='judgment'?button('judgment','book','展开判断','quiet',item.id):button('reply','plus','接着记','quiet',item.id)}
       ${button('study','split','换个条件','quiet',item.id)}
       ${s.history.trail(item.id).length>1?button('trail','history','判断沿革','quiet',item.id):''}
       ${s.entries.length>1?button('thread','link',links.length?links.length+' 条对照':'找对照','quiet',item.id):''}
     </footer>
   </article>`
+}
+export function teaser(item) {
+  const text=item.text.split('\n').slice(0,7).join('\n').slice(0,390)
+  return paragraph(text+'…','snippet')
 }
 function empty(s) {
   const [heading,detail]={
