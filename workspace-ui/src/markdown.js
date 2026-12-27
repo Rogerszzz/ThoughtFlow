@@ -6,6 +6,7 @@ import { esc } from './ui.js'
 import { imageName } from './images.js'
 import { highlight } from './highlight.js'
 import { codeHeader } from './code-view.js'
+import './mermaid.js'
 import { fenceLanguage, tableBreaks } from './markdown-structure.js'
 
 window.katex = katex
@@ -16,8 +17,14 @@ for (const kind of ['fence', 'code_block']) {
   const original = md.renderer.rules[kind]
   md.renderer.rules[kind] = (tokens, i, options, env, self) => {
     const token = tokens[i]
-    const tools = codeHeader(fenceLanguage(token.info), env.editable && kind === 'fence')
+    const name = fenceLanguage(token.info)
+    const diagram = kind === 'fence' && name.toLowerCase() === 'mermaid'
+    const tools = codeHeader(diagram ? 'Mermaid' : name, env.editable && kind === 'fence')
     const code = original(tokens, i, options, env, self)
+    if (diagram)
+      return `<tf-mermaid class="tf-code tf-mermaid" data-line="${token.map[0]}">${tools}
+        <div class="tf-diagram-view" role="status">正在绘制图表…</div>
+        <details><summary>查看源码</summary>${code}</details></tf-mermaid>\n`
     return `<div class="tf-code" data-line="${token.map[0]}">${tools}${code}</div>\n`
   }
 }
@@ -92,6 +99,7 @@ export function renderMarkdown(body, node = {}, editable = false) {
   try {
     const html = md.render(body, { links, path: node.path, id: node.id || '', editable })
     return DOMPurify.sanitize(html, {
+      ADD_TAGS: ['tf-mermaid'],
       ADD_ATTR: ['target'],
       FORBID_TAGS: ['form', 'iframe', 'video', 'audio'],
     })

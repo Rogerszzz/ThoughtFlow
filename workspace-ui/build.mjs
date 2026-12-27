@@ -11,6 +11,8 @@ for (const [from, to] of [
   [vd + '/index.css', 'vendor/vditor.css'],
   [vd + '/js/icons/ant.js', 'vendor/icons.js'],
   [vd + '/js/lute/lute.min.js', 'vendor/lute.js'],
+  [vd + '/js/mermaid/mermaid.min.js', 'vendor/mermaid.js'],
+  ['src/mermaid-frame.js', 'vendor/mermaid-frame.js'],
   [vd + '/js/i18n/zh_CN.js', 'vendor/zh.js'],
   [vd + '/css/content-theme/light.css', 'vendor/light.css'],
   [vd + '/js/highlight.js/styles/github.min.css', 'vendor/dist/js/highlight.js/styles/github.min.css'],
@@ -30,7 +32,8 @@ await build({
 
 // Keep the distribution usable with no CDN. Include licenses for shipped packages.
 const { packages } = JSON.parse(await readFile('package-lock.json'))
-const notices = []
+// Vditor ships Mermaid inside its own distribution, outside the npm dependency tree.
+const notices = ['mermaid 11.17.2', await readFile('src/mermaid.LICENSE.txt', 'utf8')]
 for (const [folder, spec] of Object.entries(packages)) {
   if (!folder || spec.dev) continue
   const files = (await readdir(folder)).filter((f) => /^licen[sc]e(\.|$)/i.test(f))

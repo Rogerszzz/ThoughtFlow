@@ -49,6 +49,8 @@ document.addEventListener('click', async (event) => {
     await navigator.clipboard.writeText(code.textContent)
     button.textContent = '已复制'
   } catch {
+    const details = code.closest('details')
+    if (details && button.closest('.tf-mermaid')) details.open = true
     const selection = getSelection()
     selection.selectAllChildren(code)
     button.textContent = '已选中，请手动复制'

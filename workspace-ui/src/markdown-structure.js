@@ -28,7 +28,7 @@ export function tableBreaks(md) {
 // Leave reference definitions in the token stream to check their URLs too.
 const parser = new MarkdownIt({ html: true }).disable('reference').use(tableBreaks)
 const diagrams = new Set([
-  'mermaid', 'mindmap', 'plantuml', 'abc', 'echarts', 'graphviz', 'flowchart',
+  'mindmap', 'plantuml', 'abc', 'echarts', 'graphviz', 'flowchart',
   'wavedrom', 'markmap', 'smiles',
 ])
 const scheme = /\b(?:javascript|vbscript|data):/i
@@ -42,6 +42,8 @@ export function sourceReason(body) {
     if (token.map) line = token.map[0] + 1
     if (token.type === 'fence') {
       const lang = fenceLanguage(token.info).toLowerCase()
+      if (lang === 'mermaid')
+        return `第 ${line} 行附近有 mermaid 图表，已切换到源码编辑。修改图表时可在预览区实时查看效果。`
       if (diagrams.has(lang)) return reason(line, ` ${lang} 图表`)
     }
     if (token.type === 'html_block') return reason(line, ' HTML 标记')

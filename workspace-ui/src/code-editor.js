@@ -14,7 +14,10 @@ function indent(event) {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-function picker({ current = '', text, editing = false }, onSubmit) {
+// Keep diagram fences in source mode, outside Vditor's own plugin loaders.
+const sourceLanguages = [...languages, { id: 'mermaid', label: 'Mermaid', aliases: ['图表', '流程图', '时序图'] }]
+
+function picker({ current = '', text, editing = false, source }, onSubmit) {
   popup(
     editing ? '更换代码语言' : '插入代码块',
     `<div class="tf-picker">
@@ -29,11 +32,11 @@ function picker({ current = '', text, editing = false }, onSubmit) {
   const search = $('code-search'), select = $('code-language'), field = $('code-text'), apply = $('code-apply')
   const update = () => {
     const term = search.value.trim().normalize('NFKC').toLowerCase()
-    const results = languages.filter(({ id, label, aliases }) =>
+    const results = (source ? sourceLanguages : languages).filter(({ id, label, aliases }) =>
       [id, label, ...aliases].some((name) => name.toLowerCase().includes(term)))
     select.replaceChildren(...results.map(({ id, label }) => new Option(label, id)))
     if (!results.length) select.add(new Option('未找到匹配语言', ''))
-    const exact = language(term || current)
+    const exact = language(term || current) || results.find(({ id }) => id === (term || current).toLowerCase())
     if (exact && results.includes(exact)) select.value = exact.id
     if (!term && !exact) select.add(new Option(current, current, false, true))
     select.disabled = apply.disabled = !results.length
@@ -87,7 +90,7 @@ export function codeTools(pad, { value, inSource, putAtCursor, replace, locked, 
     if (block?.type !== 'fence' || block.content !== shown)
       return warn('预览与代码块未对应，请在源码中核对语言标记。')
     const current = fenceLanguage(block.info)
-    picker({ current, text: block.content, editing: true }, (lang) => {
+    picker({ current, text: block.content, editing: true, source: inSource() }, (lang) => {
       $('popup').close()
       if (lang === (language(current)?.id ?? current)) return
       if (value() !== body) return warn('正文已变化，请重新选择代码块。')
@@ -104,6 +107,6 @@ export function codeTools(pad, { value, inSource, putAtCursor, replace, locked, 
     const text = inSource()
       ? source.value.slice(source.selectionStart, source.selectionEnd)
       : pad.contains(selection.anchorNode) ? selection.toString() : ''
-    picker({ text }, (lang, code) => put(fencedCode(lang, code), true))
+    picker({ text, source: inSource() }, (lang, code) => put(fencedCode(lang, code), true))
   }
 }

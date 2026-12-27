@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { checkDiagrams } from './mermaid.mjs'
 
 export async function exerciseReviews(page, url, folder) {
   const sel = (selector) => page.locator(selector)
@@ -49,14 +50,17 @@ export async function exerciseReviews(page, url, folder) {
   }
   const reason = '核对实验口径'
   const source = 'if (q < 2 && enabled) {\n    measure(q); // ' + 'long line '.repeat(14) + '\n}\n'
-  const example = '调用 `measure(q)`。\n\n```cpp\n' + source + '```'
+  const diagram = '```mermaid\nflowchart LR\n  A[采样] --> B[分析]\n```'
+  const example = '调用 `measure(q)`。\n\n```cpp\n' + source + '```\n\n' + diagram
   const checkCode = async () => {
     const prose = sel('.rv-dialog .prose')
-    const block = prose.locator('pre > code')
+    await checkDiagrams(prose)
+    const cpp = prose.locator('.tf-code:not(.tf-mermaid)')
+    const block = cpp.locator('pre > code')
     await block.waitFor()
     assert.equal(await block.textContent(), source)
     assert.ok(await block.locator('.hljs-keyword').count())
-    assert.equal(await prose.locator('.tf-copy').count(), 1)
+    assert.equal(await cpp.locator('.tf-copy').count(), 1)
     const style = await block.evaluate((el) => {
       const code = getComputedStyle(el)
       const pre = getComputedStyle(el.parentElement)
@@ -79,7 +83,7 @@ export async function exerciseReviews(page, url, folder) {
     assert.equal(await inline.textContent(), 'measure(q)')
     assert.notEqual(await inline.evaluate((el) => getComputedStyle(el).userSelect), 'all')
     assert.ok(await sel('#popup').evaluate((el) => el.scrollWidth <= el.clientWidth))
-    assert.ok(await prose.locator('pre').evaluate((el) => el.scrollWidth > el.clientWidth))
+    assert.ok(await cpp.locator('pre').evaluate((el) => el.scrollWidth > el.clientWidth))
   }
   await tool('propose_note', {
     path: '振动/模态响应.md',

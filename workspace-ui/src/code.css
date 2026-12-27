@@ -138,3 +138,63 @@
   .tf-code-tools { padding: 4px 8px 4px 12px; }
   .tf-code-tools button { min-height: 34px; }
 }
+
+.tf-mermaid {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+.tf-mermaid .tf-code-tools {
+  background: #f4f9f7;
+  color: var(--deep);
+  border-color: var(--line);
+}
+.tf-mermaid .tf-code-tools > :first-child {
+  margin-right: auto;
+}
+.tf-mermaid .tf-code-tools button:is(:hover, :focus-visible) {
+  background: #deeee7;
+  color: var(--deep);
+}
+.tf-diagram-view {
+  overflow: auto;
+  padding: 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.tf-diagram {
+  display: block;
+  margin: auto;
+}
+.tf-diagram.fit {
+  max-width: 100%;
+  height: auto;
+}
+.tf-diagram-error {
+  background: #fff7e6;
+  color: #805827;
+  text-align: left;
+}
+.prose .tf-mermaid details,
+#popup .tf-mermaid details {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}
+.prose .tf-mermaid summary {
+  cursor: pointer;
+  color: var(--brand);
+  padding: 7px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+.prose .tf-mermaid pre,
+#popup .tf-mermaid details > summary + pre {
+  margin: 0;
+  border-radius: 0;
+}

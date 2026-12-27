@@ -153,7 +153,7 @@ export function reviewDesk(sync, redraw) {
     const initial = d.after ?? a.content
     body.value = initial
     let previewId = 0
-    async function view(name) {
+    async function view(name, refreshingPath = false) {
       const serial = ++previewId
       dialog
         .querySelectorAll('[data-view]')
@@ -182,7 +182,9 @@ export function reviewDesk(sync, redraw) {
       const raw = body.value
       const node = { path: $('rv-path')?.value || d.path, links: [] }
       if (!d.blocked && !memory && raw.includes('[')) {
-        content.textContent = '正在核对引用…'
+        // A path change can fire between pointer down and click on a tab.
+        // Keep the preview in place while resolving the new destinations.
+        if (!refreshingPath) content.textContent = '正在核对引用…'
         try {
           const resolved = await api('review/references', {
             target: d.target,
@@ -206,7 +208,7 @@ export function reviewDesk(sync, redraw) {
     const pathField = $('rv-path')
     if (pathField)
       pathField.onchange = () => {
-        if (dialog.querySelector('[data-view="preview"][aria-pressed=true]')) view('preview')
+        if (dialog.querySelector('[data-view="preview"][aria-pressed=true]')) view('preview', true)
       }
     dialog.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => view(b.dataset.view)))
     view(!d.blocked && (d.stale || d.target || d.rev) ? 'diff' : 'preview')

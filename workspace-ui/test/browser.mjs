@@ -3,6 +3,7 @@ import { exerciseGraph, exerciseCatalog } from './graph.mjs'
 import { exerciseImages } from './images.mjs'
 import { exerciseCode } from './code.mjs'
 import { exerciseBreaks } from './breaks.mjs'
+import { exerciseMermaid } from './mermaid.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
 import { exerciseCredentials, exerciseSettings } from './settings.mjs'
@@ -300,6 +301,7 @@ try {
   await p.getByText(/已带入 1 轮对话/).waitFor()
   await click('关闭')
   assert.equal(await disk(), external + '\r\n保留网页草稿')
+  assert.equal(await inside('iframe[sandbox]').count(), 0)
   await exerciseReviews(p, url, folder)
   await exerciseTrash(p, folder)
   await exerciseRemote(p, url)
@@ -308,6 +310,7 @@ try {
   await exerciseImages(p, folder, python)
   await exerciseCode(p, folder)
   await exerciseBreaks(p, folder)
+  await exerciseMermaid(p, folder)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'
