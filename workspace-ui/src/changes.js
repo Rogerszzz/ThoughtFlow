@@ -1,7 +1,7 @@
 import { diffArrays } from 'diff'
 
 // Preserve original text in unchanged line ranges even if the rich editor canonicalizes list style or spacing.
-export function keepUnchanged(source, base, value) {
+export function keepUnchanged(source, base, value, comparableSource = source) {
   if (value === base) return source
   const trail = (source.match(/\n+$/) || [''])[0]
   const trimEnd = (s) => s.replace(/\n+$/, '')
@@ -11,7 +11,7 @@ export function keepUnchanged(source, base, value) {
     before = trimEnd(base).split('\n'),
     now = trimEnd(value).split('\n')
   const delta = diffArrays(before, now, { maxEditLength: 1200 }),
-    align = diffArrays(before, orig, { maxEditLength: 1200 })
+    align = diffArrays(before, trimEnd(comparableSource).split('\n'), { maxEditLength: 1200 })
   if (!delta || !align) return trimEnd(value) + trail
   const map = []
   let i = 0,

@@ -1,8 +1,32 @@
 import MarkdownIt from 'markdown-it'
 
+// markdown-it parses cell contents later, in the same inline parser used
+// for paragraphs. Mark the actual cell token arrays, not lines containing |.
+export function tableBreaks(md) {
+  const cells = new WeakSet()
+  md.core.ruler.before('inline', 'table_cells', ({ tokens }) => {
+    for (let i = 1; i < tokens.length; i++) {
+      if (tokens[i].type !== 'inline') continue
+      const parent = tokens[i - 1].type
+      if (parent === 'td_open' || parent === 'th_open') cells.add(tokens[i].children)
+    }
+  })
+  // Recognize bare tags in the original input, before escapes and entities
+  // are decoded. Code spans and fences are consumed by their own rules.
+  md.inline.ruler.before('html_inline', 'table_break', (state, silent) => {
+    if (state.src[state.pos] !== '<' || !cells.has(state.tokens)) return false
+    const match = /^<br[ \t]*\/?>/i.exec(state.src.slice(state.pos, state.posMax))
+    if (!match) return false
+    if (!silent) state.push('table_break', 'br', 0)
+    state.pos += match[0].length
+    return true
+  })
+  md.renderer.rules.table_break = () => '<br>'
+}
+
 // Only inspect tokens. The reader has a separate renderer with HTML disabled.
 // Leave reference definitions in the token stream to check their URLs too.
-const parser = new MarkdownIt({ html: true }).disable('reference')
+const parser = new MarkdownIt({ html: true }).disable('reference').use(tableBreaks)
 const diagrams = new Set([
   'mermaid', 'mindmap', 'plantuml', 'abc', 'echarts', 'graphviz', 'flowchart',
   'wavedrom', 'markmap', 'smiles',

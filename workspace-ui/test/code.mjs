@@ -92,7 +92,8 @@ export async function exerciseCode(page, folder) {
   const final = await source.inputValue()
   assert.ok(final.includes('```nginx\nlocation / { return 204; }\n```'))
   await click('保存到文件')
-  await sel('.paper .language-nginx').last().waitFor()
+  await sel('#editor').waitFor({ state: 'hidden' })
+  await sel('.paper .language-nginx').filter({ hasText: 'return 204' }).waitFor()
   assert.ok((await disk()).endsWith(final))
   console.log('Passed: code guards, picker, preview, clipboard, insertion, mobile, Markdown preservation')
 }

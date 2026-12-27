@@ -2,6 +2,7 @@
 import { exerciseGraph, exerciseCatalog } from './graph.mjs'
 import { exerciseImages } from './images.mjs'
 import { exerciseCode } from './code.mjs'
+import { exerciseBreaks } from './breaks.mjs'
 import { exerciseRemote } from './remote.mjs'
 import { exerciseReviews } from './reviews.mjs'
 import { exerciseCredentials, exerciseSettings } from './settings.mjs'
@@ -306,6 +307,7 @@ try {
   await exerciseSettings(p, url)
   await exerciseImages(p, folder, python)
   await exerciseCode(p, folder)
+  await exerciseBreaks(p, folder)
   assert.deepEqual(errors, [])
   console.log(
     'Passed: graph, Vditor, CRLF/BOM, rename, merge, search, mobile, model setup, mentor, schedule, Q&A'

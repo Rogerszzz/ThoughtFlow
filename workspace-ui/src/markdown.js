@@ -6,10 +6,11 @@ import { esc } from './ui.js'
 import { imageName } from './images.js'
 import { highlight } from './highlight.js'
 import { codeHeader } from './code-view.js'
-import { fenceLanguage } from './markdown-structure.js'
+import { fenceLanguage, tableBreaks } from './markdown-structure.js'
 
 window.katex = katex
-const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight })
+export const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight })
+md.use(tableBreaks)
 // Let the math plugin take precedence over the regular fence renderer.
 for (const kind of ['fence', 'code_block']) {
   const original = md.renderer.rules[kind]

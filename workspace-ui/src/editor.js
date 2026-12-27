@@ -1,7 +1,7 @@
 import { diffLines } from 'diff'
 import katex from 'katex'
 import { $, api, revisionLabel, btn, esc, icon, popup } from './ui.js'
-import { renderMarkdown } from './markdown.js'
+import { md, renderMarkdown } from './markdown.js'
 import { titleOf, wikiName } from './model.js'
 import { keepUnchanged } from './changes.js'
 import { guardEditorImages, imageTools } from './images.js'
@@ -9,6 +9,7 @@ import { codeTools } from './code-editor.js'
 import { renderCodeMenu, renderInsertedCode } from './code-view.js'
 import { hints } from './highlight.js'
 import { sourceReason } from './markdown-structure.js'
+import { bindCellBreaks, instantMarkdown } from './editor-breaks.js'
 
 let active, assets
 function loadEditor() {
@@ -94,21 +95,23 @@ export function openEditor(doc, model, done, updateIndex) {
     host = $('vhost')
   const button = (id) => dialog.querySelector(`[data-action="${id}"]`)
   source.value = doc.body
-  const value = () =>
-    mode === 'ir' && ready
-      ? keepUnchanged(before, base, vd.getValue().replace(/\r\n/g, '\n'))
-      : source.value
+  const value = (exporting = true) => {
+    if (mode !== 'ir' || !ready) return source.value
+    const current = vd.getValue().replace(/\r\n/g, '\n')
+    // The live counter does not need to parse Markdown on every keystroke.
+    return exporting ? instantMarkdown(before, base, current, md) : keepUnchanged(before, base, current)
+  }
   const locked = () => Boolean(busy || uploading || (mode === 'ir' && !ready))
-  const dirty = () => !!uploading || fresh || value() !== doc.body
+  const dirty = (text = value()) => !!uploading || fresh || text !== doc.body
   function warn(message) {
     $('editor-alert').hidden = !message
     $('editor-alert').textContent = message
   }
   function state() {
     if (active !== note) return
-    const text = value()
+    const text = value(false)
     $('dirty').textContent =
-      `${text.replace(/\s/g, '').length.toLocaleString()} 字 · ${uploading || (busy ? '保存中…' : dirty() ? '未保存' : '与原文一致')}`
+      `${text.replace(/\s/g, '').length.toLocaleString()} 字 · ${uploading || (busy ? '保存中…' : dirty(text) ? '未保存' : '与原文一致')}`
     button('save').disabled = button('image').disabled = button('code').disabled = locked()
     if (mode === 'source') {
       clearTimeout(timer)
@@ -242,6 +245,7 @@ export function openEditor(doc, model, done, updateIndex) {
           ready = true
           base = vd.getValue().replace(/\r\n/g, '\n')
           const pane = host.querySelector('.vditor-ir [contenteditable="true"]')
+          if (pane) bindCellBreaks(pane)
           pane?.setAttribute('aria-label', 'Vditor 即时渲染编辑区')
           pane?.setAttribute('role', 'textbox')
           state()
