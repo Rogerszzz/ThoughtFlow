@@ -157,7 +157,14 @@ class RemoteTests(unittest.TestCase):
             reply = json.loads(body)
             self.assertEqual(reply["scope"], "notes submit")
             token = reply["access_token"]
-            self.assertEqual(len(json.loads(self.rpc(token)[2])["result"]["tools"]), 8)
+            hello = json.loads(self.rpc(token, "initialize")[2])["result"]
+            self.assertIn("禁止自动归档", hello["instructions"])
+            tools = json.loads(self.rpc(token)[2])["result"]["tools"]
+            self.assertEqual(len(tools), 8)
+            proposals = {t["name"]: t["description"] for t in tools if t["name"].startswith("propose_")}
+            self.assertEqual(set(proposals), {"propose_note", "propose_update", "propose_links"})
+            for description in proposals.values():
+                self.assertIn("明确确认提交", description)
             with self.assertRaises(Error):
                 self.app.gateway.client(token)  # Remote access token cannot be used on the workbench port.
             _, _, data = self.rpc(token, "tools/call", name_of_tool="unknown")

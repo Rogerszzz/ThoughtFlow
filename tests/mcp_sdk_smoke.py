@@ -19,8 +19,12 @@ async def exercise(reader, writer):
     async with ClientSession(reader, writer) as client:
         hello = await client.initialize()
         assert hello.serverInfo.name == "thoughtflow"
+        assert "禁止自动归档" in hello.instructions
         tools = await client.list_tools()
         assert len(tools.tools) == 10
+        for tool in tools.tools:
+            if tool.name.startswith("propose_"):
+                assert "明确确认提交" in tool.description
         overview = await client.call_tool("get_graph_overview", {})
         assert overview.structuredContent["markdown"] == 29 and not overview.structuredContent["stale"]
         found = await client.call_tool("search_notes", {"query": "输入整形"})

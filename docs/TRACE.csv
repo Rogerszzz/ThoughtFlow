@@ -35,6 +35,7 @@ area,document,test
 异库及占用保护,SERVICE.md,test_foreign_modified_busy_and_unrecognized_are_skipped
 维护失败隔离,SERVICE.md,test_only_successful_maintenance_runs_cleanup
 MCP 接入与权限,MCP.md,test_mcp_http_and_web_boundary
+MCP 主动发起与预览确认提示,MCP.md,test_mcp_preview_and_confirmation_in_discovery
 笔记读取与输入校验,MCP.md,test_mcp_read_limits_and_paths
 草稿去重及合并,WORKSPACE.md,test_mcp_proposals_deduplicate_and_merge
 审核与外部保存冲突,WORKSPACE.md,test_mcp_stale_previews_and_external_edit

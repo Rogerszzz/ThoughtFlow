@@ -44,7 +44,7 @@ py=".venv-02/bin/python"
 
 ### ChatGPT
 
-在插件或 MCP 服务器管理页新建连接。选择 URL 和 OAuth，填写 `https://mcp.example.com/mcp`。使用 DCR 时无需手填客户端密钥。此实现发布 `registration_endpoint`，通过授权响应的 `iss` 标明颁发者。回调以连接页面给出的完整值为准，例如 `https://chatgpt.com/connector_platform_oauth_redirect` 或 `https://chatgpt.com/connector/oauth/<callback_id>`。不要把带尖括号的示例照抄进配置。连接后刷新工具列表，先测试搜索，再提交一条草稿，到工作台核对。
+在插件或 MCP 服务器管理页新建连接。选择 URL 和 OAuth，填写 `https://mcp.example.com/mcp`。使用 DCR 时无需手填客户端密钥。此实现发布 `registration_endpoint`，通过授权响应的 `iss` 标明颁发者。回调以连接页面给出的完整值为准，例如 `https://chatgpt.com/connector_platform_oauth_redirect` 或 `https://chatgpt.com/connector/oauth/<callback_id>`。不要把带尖括号的示例照抄进配置。连接后刷新工具列表，先测试搜索。再指定一个主题，请 AI 展示完整预览，核对未产生草稿。明确确认提交后，再去工作台核对该条草稿。详见[对话确认规则](MCP.md#给外部-ai-的操作约定)。
 
 本版不支持 CIMD、预先登记的客户端、OIDC 登录或多用户账户。旧版令牌、OAuth 授权与原插件工具列表不会自动迁移。具体产品行为见 [OpenAI 插件认证文档](https://developers.openai.com/plugins/build/auth)。
 

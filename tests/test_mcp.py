@@ -112,6 +112,26 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(request()[0], 401)
         self.assertEqual(request(token=self.grant["token"])[0], 200)
 
+    def test_mcp_preview_and_confirmation_in_discovery(self):
+        def discover(method):
+            message = dict(jsonrpc="2.0", id=1, method=method)
+            return self.app.gateway.rpc(self.grant["token"], message)["result"]
+
+        guide = discover("initialize")["instructions"]
+        descriptions = {t["name"]: t["description"] for t in discover("tools/list")["tools"]
+                        if t["name"].startswith("propose_")}
+        self.assertEqual(set(descriptions), {"propose_note", "propose_update", "propose_links", "propose_memory"})
+        # A client may surface the server instructions or only the selected tool.
+        for name, prompt in [("initialize", guide), *descriptions.items()]:
+            with self.subTest(name=name):
+                for rule in ("禁止自动归档", "用户主动指定", "完整正文", "明确确认提交", "重新预览并确认"):
+                    self.assertIn(rule, prompt)
+        for rule in ("合并后全文", "仅限本次预览", "网页批准", "不把提问当作已掌握的知识"):
+            self.assertIn(rule, guide)
+        self.assertIn("单独确认", descriptions["propose_memory"])
+        self.assertIn("只传新增段落", descriptions["propose_update"])
+        self.assertEqual(self.app.reviews.pending, 0)
+
     def test_mcp_read_limits_and_paths(self):
         (self.ws.folder / "空目录").mkdir()
         (self.ws.folder / ".private").mkdir()
